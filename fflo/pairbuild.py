@@ -70,6 +70,12 @@ def parse_args() -> argparse.Namespace:
                              "profilo viene riscalato per tenere la stessa larghezza.  2.5e-4 "
                              "risolve il polo del minoritario a kF ad alta P (larghezza 2 Z eta)")
     parser.add_argument("--lattice-n-tail", type=int, default=0)
+    parser.add_argument(
+        "--eps-lattice-n-tail",
+        type=int,
+        default=0,
+        help="Override only the internal epsilon-lattice tail; 0 follows --lattice-n-tail.",
+    )
     parser.add_argument("--p-nodes", type=int, default=0)
     parser.add_argument("--p-feature-width", type=float, default=float("nan"))
     parser.add_argument("--p-feature-nodes", type=int, default=-1)
@@ -388,6 +394,8 @@ def main() -> None:
             "--parallel-mode", "processes", "--max-workers", str(workers),
             "--no-row-normalize-cubes", "--out-dir", str(impi_dir / "residual"),
         ]
+        if args.eps_lattice_n_tail > 0:
+            command += ["--eps-lattice-n-tail", str(args.eps_lattice_n_tail)]
         if args.impi_scheme == "matched":
             command += [
                 "--subtract-up-cube-path", str(qp_up),

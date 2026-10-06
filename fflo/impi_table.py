@@ -167,10 +167,15 @@ def _compute_inline_control_scan_union(
     p_integration_mode: str,
     p_split_points: np.ndarray | None,
     p_gl_n: int,
+    eps_window_only: bool = False,
 ) -> tuple[dict[str, np.ndarray], float]:
     """Come _compute_inline_control_scan, ma con i nodi in eps di ogni Omega estesi da
     _union_extra_nodes.  up_extra_fn(eps_extra) -> (A_up, A0_up) sui nodi aggiunti; i
-    provider delle fette accettano i nodi in eps come terzo argomento."""
+    provider delle fette accettano i nodi in eps come terzo argomento.
+
+    eps_window_only (2026-10-06): come in _compute_inline_control_scan, dopo l'unione si tengono
+    solo i nodi della finestra T = 0 fra 0 e Omega piu' un vicino per lato (il nucleo termico e'
+    nullo fuori); medium e no-thermal tornano NaN."""
     omega = np.asarray(omega_grid, dtype=float)
     eps_grid = np.asarray(eps_grid, dtype=float)
     aup_grid = np.asarray(aup_grid, dtype=float)
@@ -191,6 +196,11 @@ def _compute_inline_control_scan_union(
             cup_o = np.concatenate([control_up_grid, cup_x], axis=1)[:, order]
         else:
             eps_o, aup_o, cup_o = eps_grid, aup_grid, control_up_grid
+        if eps_window_only:
+            lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
+            j0 = max(0, int(np.searchsorted(eps_o, lo, side="left")) - 1)
+            j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
+            eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
         full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_o)
         control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)
         product_residual = aup_o * np.asarray(full_down, dtype=float) - cup_o * np.asarray(control_down, dtype=float)
@@ -207,6 +217,9 @@ def _compute_inline_control_scan_union(
             p_gl_n=int(p_gl_n),
         )
         thermal_raw[io], no_thermal_raw[io], medium_raw[io] = values
+        if eps_window_only:
+            no_thermal_raw[io] = np.nan
+            medium_raw[io] = np.nan
 
     return (
         finalize_impi_scan(omega, thermal_raw, no_thermal_raw, medium_raw),
@@ -396,6 +409,7 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
                 p_integration_mode=_p_int_mode,
                 p_split_points=_p_split,
                 p_gl_n=_p_gl_n,
+                eps_window_only=bool(ctx.get("eps_window_only", False)),
             )
         elif inline_control:
             if control_up_grid is None:
@@ -577,6 +591,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lattice-n-linear", type=int, default=120)
     p.add_argument("--lattice-n-tail", type=int, default=170)
     p.add_argument(
+        "--eps-lattice-n-tail",
+        type=int,
+        default=0,
+        help="Tail nodes for the internal epsilon lattice only. 0 reuses "
+             "--lattice-n-tail, keeping the historical coupled Omega/epsilon grid.",
+    )
+    p.add_argument(
         "--omega-tail-max",
         type=float,
         default=np.nan,
@@ -741,8 +762,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Evaluate the inline-control residual only on the eps nodes of the T = 0 window between 0 "
              "and Omega (plus one neighbour each side): same thermal ImPi, ~2.5x less work; ImPiMed and "
-             "ImPiNoThermal become NaN.  Needs inline subtraction, --parallel-mode processes, no "
-             "--eps-union-core.",
+             "ImPiNoThermal become NaN.  Needs inline subtraction and --parallel-mode processes; with "
+             "--eps-union-core the window is applied after the union (2026-10-06).",
     )
     p.add_argument(
         "--control-analytic",
@@ -751,7 +772,8 @@ def parse_args() -> argparse.Namespace:
              "control cubes (qp_model_k/E/Z/G/floor, written by qp_cube.build_qp_cube) at every (p, eps) "
              "and at the exact partner momentum of every angular node, instead of interpolating the "
              "stored A0 cube bilinearly between k rows (2026-10-02).  Needs inline subtraction and "
-             "angular-mode kjac or phipanel; not with --eps-union-core.",
+             "angular-mode kjac or phipanel; with --eps-union-core A0_up is analytic on the added nodes too "
+             "(2026-10-06).",
     )
     p.add_argument("--p-integration-mode", choices=("plain", "panel_kinks"), default="plain",
                    help="GL panel quadrature for the radial p-integral, splitting at kF_dn and kF_up-Q.")
@@ -2243,15 +2265,20 @@ def main() -> None:
     eps_mode = str(args.eps_grid_mode).strip().lower()
     if eps_mode == "lattice":
         from fflo.lattice_grids import build_omega_lattice as _bol
+        eps_lattice_n_tail = (
+            int(args.eps_lattice_n_tail)
+            if int(args.eps_lattice_n_tail) > 0
+            else int(args.lattice_n_tail)
+        )
         eps_grid = _bol(
             dw=float(args.lattice_dw),
             n_linear=int(args.lattice_n_linear),
             w_max_pos=float(eps_max),
             w_max_neg=float(eps_min),
-            n_tail_pos=int(args.lattice_n_tail),
-            n_tail_neg=int(args.lattice_n_tail),
+            n_tail_pos=eps_lattice_n_tail,
+            n_tail_neg=eps_lattice_n_tail,
         )
-        print(f"[impi] eps lattice: {eps_grid.size} nodes")
+        print(f"[impi] eps lattice: {eps_grid.size} nodes, tail={eps_lattice_n_tail}")
     else:
         eps_include_points = omega_grid if eps_mode == "split_omega" else None
         eps_grid = build_eps_grid(
@@ -2526,8 +2553,6 @@ def main() -> None:
             raise ValueError("--control-analytic richiede la sottrazione inline (--subtract-*-cube-path)")
         if not (mode_l == "processes" and n_workers > 1):
             raise ValueError("--control-analytic richiede --parallel-mode processes con piu' di un worker")
-        if float(args.eps_union_core) > 0.0:
-            raise ValueError("--control-analytic non e' implementato con --eps-union-core")
         if angular_mode not in {"kjac", "phipanel"}:
             raise ValueError("--control-analytic richiede --angular-mode kjac o phipanel")
     if args.eps_window_only:
@@ -2535,8 +2560,7 @@ def main() -> None:
             raise ValueError("--eps-window-only richiede la sottrazione inline (--subtract-*-cube-path)")
         if not (mode_l == "processes" and n_workers > 1):
             raise ValueError("--eps-window-only richiede --parallel-mode processes con piu' di un worker")
-        if float(args.eps_union_core) > 0.0:
-            raise ValueError("--eps-window-only e --eps-union-core sono alternativi")
+        # 2026-10-06: con --eps-union-core la finestra si applica dopo l'unione (stessi nodi termici)
         print("[impi] EPS WINDOW ONLY: residuo valutato solo sui nodi eps della finestra [0, Omega]", flush=True)
     union_width = float(args.eps_union_core)
     union_core = None
@@ -2563,6 +2587,19 @@ def main() -> None:
                 a_x, in_x = bilinear_eval_with_support(
                     p_grid[:, None], eps_extra[None, :], ku, wu, au_integral
                 )
+            if control_qp_up is not None:
+                # --control-analytic (2026-10-06): A0_up dal modello QP anche sui nodi aggiunti,
+                # identico a control_up_grid sulla griglia principale
+                mk, mE, mZ, mG, gfloor = control_qp_up
+                if os.environ.get("QP_E_INTERP_K2", "0").strip().lower() not in ("", "0", "false", "no"):
+                    e_m = (np.interp(p_grid, mk, np.asarray(mE, float) - np.asarray(mk, float) ** 2)
+                           + p_grid ** 2)[:, None]
+                else:
+                    e_m = np.interp(p_grid, mk, mE)[:, None]
+                z_m = np.interp(p_grid, mk, mZ)[:, None]
+                g_m = np.maximum(np.interp(p_grid, mk, mG), float(gfloor))[:, None]
+                c_x = (z_m / np.pi) * g_m / ((eps_extra[None, :] - e_m) ** 2 + g_m ** 2)
+                return np.where(in_x, a_x, 0.0), c_x
             c_x, in_c = bilinear_eval_with_support(
                 p_grid[:, None], eps_extra[None, :], control_ku, control_wu, control_au
             )

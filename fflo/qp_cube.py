@@ -99,6 +99,19 @@ def qp_model_from_cube(src_path):
         eta, float(c["mass"]),
     )
     kd, Ed, Zd, Gd = _dense_bridged_model(k, E, Z, G, valid)
+    # QP_CONTROL_RMAX (2026-10-06, opt-in, 0 = spento): il controllo A0 serve solo dove A ha un
+    # picco QP stretto.  Dove la larghezza e' grande rispetto alla distanza dal livello di Fermi,
+    # r = G / max(|E|, 0.05), il "QP" estratto non e' un polo (es. P = 0.97, minoritario a k ~ 1:
+    # Z = 0.52, G = 5.45, E = 0.64, al cambio di ramo dell'estrattore) e sottrarlo/riaggiungerlo
+    # crea solo una grossa cancellazione fra griglia e parte analitica.  Il peso del controllo va a
+    # zero con una rampa dolce fra r = RMAX/2 e r = RMAX.  La decomposizione resta esatta (stesso
+    # modello in tutti i termini); cambia solo quanto pesa la cancellazione.
+    import os as _os
+    rmax = float(_os.environ.get("QP_CONTROL_RMAX", "0") or 0.0)
+    if rmax > 0.0:
+        r = np.asarray(Gd, float) / np.maximum(np.abs(np.asarray(Ed, float)), 0.05)
+        x = np.clip((r - 0.5 * rmax) / (0.5 * rmax), 0.0, 1.0)
+        Zd = np.asarray(Zd, float) * (1.0 - x * x * (3.0 - 2.0 * x))
     return {
         "k": np.asarray(kd, float),
         "E": np.asarray(Ed, float),

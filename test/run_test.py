@@ -129,7 +129,9 @@ CONFIG = [
     ("impi-eps-union", 0.0,      "PROD_UNION: half-width of the eps-lattice core copied "
                                  "onto eps = Omega in the ImPi integral (pairbuild "
                                  "--eps-union-core); 0 = off.  0.12 removes the sawtooth "
-                                 "at the eps nodes (validated locally 2026-09-29)"),
+                                 "at the eps nodes (validated locally 2026-09-29).  With control-analytic it is "
+                                 "combined with impi-eps-window (2026-10-06): cures the wrong-sign ImPi "
+                                 "windows at Omega<0 at high P (minority Fermi level at eps = Omega)"),
     ("impi-eps-window", True,    "pairbuild --eps-window-only: evaluate the grid residual only on the eps "
                                  "nodes of the T = 0 window [0, Omega] (the thermal kernel vanishes "
                                  "outside).  Bit-identical ImPi, ~2.5x less residual work (2026-10-02); "
@@ -168,6 +170,9 @@ CONFIG = [
                                  "E*_F_dn ~ 0.26 (1-P) resta risolta con lo stesso numero di nodi (2026-10-06)"),
     ("lattice-n-tail", 0,         "pairbuild lattice tail nodes; 0 keeps the profile "
                                  "default (turbo 20, quick 45, gold 70)"),
+    ("eps-lattice-n-tail", 0,     "pairbuild epsilon-lattice tail nodes only; 0 follows "
+                                 "lattice-n-tail. Useful for epsilon convergence tests without "
+                                 "changing the sampled external Omega grid"),
     ("omega-feature-half-width", -1.0,
                                  "half-width of each pair omega feature window; negative "
                                  "keeps the legacy |mu_up-mu_dn|+0.05 choice"),
@@ -232,6 +237,11 @@ CONFIG = [
                                  "lasciava un eccesso fino a 2.5x il valore libero vicino al bordo 2 Lambda^2.  Con "
                                  "l'opzione la bolla senza taper coincide col conto statico entro 0.5 delta (P=0.90, "
                                  "2026-10-05)"),
+    ("qp-control-rmax", 0.0,     "env QP_CONTROL_RMAX (fflo/qp_cube.py): il controllo A0 della bolla si spegne, con una rampa "
+                                 "fra r = RMAX/2 e r = RMAX, dove il QP estratto e' largo rispetto alla distanza dal livello di "
+                                 "Fermi (r = G / max(|E|, 0.05)): al cambio di ramo del minoritario (k ~ 0.9-1.0 ad alta P) il "
+                                 "modello non e' un polo e crea solo cancellazione.  Con --impi-eps-union 0.12, a P = 0.90 "
+                                 "ImPi(Q=0, Omega<0) torna entro il 3-7% del calcolo diretto (era 40-65%).  0 = spento (2026-10-06)"),
     ("qp-e-interp-k2", False,    "env QP_E_INTERP_K2=1: nel modello QP (controllo A0 esatto e parte coerente analitica) "
                                  "l'energia fra due righe si interpola come E - k^2 lineare piu' k^2 esatto.  Con E "
                                  "lineare in k il picco fra righe rade si sposta di ~Dk^2/4: oltre k_update_max fino a "
@@ -463,6 +473,8 @@ def main(argv=None):
         env["COHERENT_PHI_GRADED_MIN"] = f"{cfg['coherent_graded_min']:g}"
     if cfg["qp_e_interp_k2"]:
         env["QP_E_INTERP_K2"] = "1"
+    if cfg["qp_control_rmax"] > 0.0:
+        env["QP_CONTROL_RMAX"] = f"{cfg['qp_control_rmax']:g}"
     if cfg["coherent_k_graded_n"] > 0:
         env["COHERENT_K_GRADED_N"] = str(cfg["coherent_k_graded_n"])
     env["COHERENT_PHI_PANELS"] = str(cfg["coherent_phi_panels"])
@@ -556,6 +568,8 @@ def main(argv=None):
                "--omega-feature-nodes", str(feature_nodes)]
         if cfg["lattice_n_tail"] > 0:
             cmd += ["--lattice-n-tail", str(cfg["lattice_n_tail"])]
+        if cfg["eps_lattice_n_tail"] > 0:
+            cmd += ["--eps-lattice-n-tail", str(cfg["eps_lattice_n_tail"])]
         if cfg["lattice_n_linear"] > 0:
             cmd += ["--lattice-n-linear", str(cfg["lattice_n_linear"])]
         if cfg["angular_feature_nodes"] >= 0:
@@ -568,6 +582,10 @@ def main(argv=None):
             cmd += ["--p-feature-mode", cfg["p_feature_mode"]]
         if cfg["impi_eps_union"] > 0:
             cmd += ["--eps-union-core", f"{cfg['impi_eps_union']:.15g}"]
+            # 2026-10-06: con il controllo analitico l'unione si combina con la finestra T = 0 (stesso
+            # ImPi termico, meno lavoro); senza, resta come in PROD_UNION (unione su tutti i nodi)
+            if cfg["impi_eps_window"] and cfg["control_analytic"]:
+                cmd += ["--eps-window-only"]
         elif cfg["impi_eps_window"]:
             cmd += ["--eps-window-only"]
         if abs(cfg["lattice_dw"] - 1.0e-3) > 1e-12:
