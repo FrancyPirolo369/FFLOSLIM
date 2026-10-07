@@ -660,6 +660,28 @@ def _pair_native_row_dispatch(w_axis_target: np.ndarray, **kwargs) -> np.ndarray
 def _sigma_compute_row_worker(
     row_index: int,
 ) -> tuple[int, np.ndarray, int, float, float, float]:
+    """Con DENSITY_PROFILE_DIR (diagnostica, 2026-10-07) ogni riga scrive cProfile e tempo; senza, chiamata diretta."""
+    pdir = os.environ.get("DENSITY_PROFILE_DIR", "").strip()
+    if not pdir:
+        return _sigma_compute_row_worker_impl(row_index)
+    import cProfile, time as _time
+    prof = cProfile.Profile()
+    t0 = _time.time()
+    prof.enable()
+    try:
+        return _sigma_compute_row_worker_impl(row_index)
+    finally:
+        prof.disable()
+        os.makedirs(pdir, exist_ok=True)
+        k = float(_SIGMA_WORKER_CTX["k_sparse"][row_index])
+        prof.dump_stats(os.path.join(pdir, f"row{int(row_index):03d}_k{k:.4f}_pid{os.getpid()}.prof"))
+        with open(os.path.join(pdir, "times.txt"), "a") as fh:
+            fh.write(f"{row_index} {k:.6f} {_time.time() - t0:.2f} {os.getpid()}\n")
+
+
+def _sigma_compute_row_worker_impl(
+    row_index: int,
+) -> tuple[int, np.ndarray, int, float, float, float]:
     g = _SIGMA_WORKER_CTX
     k_sparse = g["k_sparse"]
     omega_target = g["omega_target"]

@@ -276,6 +276,23 @@ def _rebuild_a_bilinear(
 
 
 def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
+    """Process-pool worker for one q row.  Con IMPI_PROFILE_DIR (diagnostica, 2026-10-07) ogni riga scrive le
+    statistiche cProfile in IMPI_PROFILE_DIR/row<iq>_pid<pid>.prof; senza, chiamata diretta."""
+    pdir = os.environ.get("IMPI_PROFILE_DIR", "").strip()
+    if not pdir:
+        return _impi_process_worker_impl(task)
+    import cProfile
+    prof = cProfile.Profile()
+    prof.enable()
+    try:
+        return _impi_process_worker_impl(task)
+    finally:
+        prof.disable()
+        os.makedirs(pdir, exist_ok=True)
+        prof.dump_stats(os.path.join(pdir, f"row{int(task[0]):03d}_pid{os.getpid()}.prof"))
+
+
+def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
     """Process-pool worker for one q row.
 
     The heavy cube/table arrays live in the fork-inherited global context.  This
@@ -284,6 +301,12 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
     """
     iq0, qv = task
     ctx = _IMPI_WORKER_CTX
+    omega_common = np.asarray(ctx["omega_grid"], dtype=float)
+    _skip = float(ctx.get("skip_q_min", float("nan")))
+    if np.isfinite(_skip) and float(qv) >= _skip:
+        z = np.zeros(omega_common.size, dtype=float)
+        return int(iq0), 0.0, z, z.copy(), z.copy()
+    _row_fn = ctx.get("omega_row_fn", None)
     kd = np.asarray(ctx["kd"], dtype=float)
     wd = np.asarray(ctx["wd"], dtype=float)
     ad = np.asarray(ctx["ad"], dtype=float)
@@ -292,7 +315,7 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
     re_dn = None if re_dn_obj is None else np.asarray(re_dn_obj, dtype=float)
     im_dn = None if im_dn_obj is None else np.asarray(im_dn_obj, dtype=float)
     p_grid = np.asarray(ctx["p_grid"], dtype=float)
-    omega_grid = np.asarray(ctx["omega_grid"], dtype=float)
+    omega_grid = omega_common if _row_fn is None else np.asarray(_row_fn(float(qv)), dtype=float)
     eps_grid = np.asarray(ctx["eps_grid"], dtype=float)
     aup_grid = np.asarray(ctx["aup_grid"], dtype=float)
     inline_control = bool(ctx.get("inline_control", False))
@@ -496,13 +519,11 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
             )
         del adn_phi_table, support_frac_table
 
-    return (
-        int(iq0),
-        float(support_mean_i),
-        np.asarray(scan["im_pi_thermal"], dtype=float),
-        np.asarray(scan["im_pi_med"], dtype=float),
-        np.asarray(scan["im_pi_no_thermal"], dtype=float),
-    )
+    outs = [np.asarray(scan[k], dtype=float) for k in ("im_pi_thermal", "im_pi_med", "im_pi_no_thermal")]
+    if omega_grid.size != omega_common.size or not np.array_equal(omega_grid, omega_common):
+        # griglia della riga contenuta in quella comune: l'interpolazione lineare lascia la stessa funzione
+        outs = [np.interp(omega_common, omega_grid, o) for o in outs]
+    return (int(iq0), float(support_mean_i), outs[0], outs[1], outs[2])
 
 
 def parse_args() -> argparse.Namespace:
@@ -865,6 +886,19 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--routing", choices=("difference", "sum"), default="difference")
     p.add_argument("--parallel-mode", choices=("serial", "threads", "processes"), default="serial")
     p.add_argument("--max-workers", type=int, default=0)
+    p.add_argument(
+        "--omega-per-row", action="store_true",
+        help="(2026-10-07) ogni riga Q integrata sul reticolo in Omega con le sole finestre a 0 e alla propria soglia, "
+             "poi interpolata linearmente sulla griglia comune (che contiene quei nodi: la funzione lineare a tratti "
+             "vista dalla KK e' la stessa).  Con molte righe la griglia comune ha ~4x i nodi della singola riga, quasi "
+             "tutti finestre di soglie altrui.  Solo --omega-grid-mode lattice e --parallel-mode processes.",
+    )
+    p.add_argument(
+        "--skip-q-min", type=float, default=float("nan"),
+        help="(2026-10-07) righe con Q >= questo valore non integrate (ImPi = 0): sono le righe della guardia UV di "
+             "pair_gamma (--residual-qmax-lambda F -> F Lambda), che con la guardia non usano la bolla numerica.  "
+             "nan = tutte le righe integrate.",
+    )
     p.set_defaults(row_normalize_cubes=False)
     p.add_argument(
         "--row-normalize-cubes",
@@ -2205,6 +2239,7 @@ def main() -> None:
             n_tail_neg=int(args.lattice_n_tail),
         )
         lattice_size = int(omega_grid.size)
+        omega_lattice_base = np.asarray(omega_grid, dtype=float).copy()
         omega_grid = maybe_enrich_omega_grid(
             omega_grid,
             q_grid,
@@ -2613,8 +2648,29 @@ def main() -> None:
 
     if mode_l == "processes" and n_workers > 1:
         global _IMPI_WORKER_CTX
+        _omega_row_fn = None
+        if bool(getattr(args, "omega_per_row", False)):
+            if str(args.omega_grid_mode).strip().lower() != "lattice":
+                raise ValueError("--omega-per-row richiede --omega-grid-mode lattice")
+            _row_args = (float(mu_up), float(mu_dn), float(args.omega_feature_half_width),
+                         int(args.omega_feature_n_local), str(args.omega_feature_mode),
+                         float(args.omega_feature_q_min), float(args.omega_feature_q_max),
+                         int(args.omega_feature_q_max_points))
+
+            def _omega_row_fn(qv, _base=omega_lattice_base, _a=_row_args):
+                return maybe_enrich_omega_grid(_base, np.array([float(qv)]), *_a)
+
+            _sizes = [int(_omega_row_fn(qv).size) for qv in q_grid]
+            print(f"[impi] OMEGA_PER_ROW: griglia comune {omega_grid.size} nodi, per riga {min(_sizes)}-{max(_sizes)}",
+                  flush=True)
+        _skip_q = float(getattr(args, "skip_q_min", float("nan")))
+        if np.isfinite(_skip_q):
+            print(f"[impi] SKIP_Q_MIN: righe con Q >= {_skip_q:g} non integrate "
+                  f"({int(np.sum(q_grid >= _skip_q))} su {q_grid.size})", flush=True)
         _IMPI_WORKER_CTX = {
             "union_core": union_core,
+            "omega_row_fn": _omega_row_fn,
+            "skip_q_min": _skip_q,
             "union_up_fn": union_up_fn,
             "eps_window_only": bool(args.eps_window_only),
             "kd": kd,

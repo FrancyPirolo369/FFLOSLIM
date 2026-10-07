@@ -258,6 +258,12 @@ CONFIG = [
                                  "Lambda 4 toglie gran parte della sottostima di g ad alta P (0.90 HP: 0.967 -> 1.044, "
                                  "esatto 1.030) ma sposta la gara di +0.3..0.6 delta verso Q ~ 0: da verificare a "
                                  "0.95/0.97 prima di usarlo.  0 = spento (2026-10-06)"),
+    ("omega-per-row", False,     "pairbuild --omega-per-row: ogni riga Q della bolla integrata sulla propria griglia in Omega "
+                                 "(reticolo + finestre a 0 e alla sua soglia) e interpolata su quella comune.  Con 76 righe "
+                                 "~4x meno fette per riga; identita' con static_gamma invariata entro 0.005 delta "
+                                 "(2026-10-07)"),
+    ("skip-guard-rows", False,   "pairbuild --skip-guard-rows: le righe Q >= uv-guard-lambda x Lambda non vengono integrate "
+                                 "(con la guardia pair_gamma non usa la bolla numerica su quelle righe) (2026-10-07)"),
     ("taper-qfreeze", 0.0,       "pair_gamma --residual-taper-qfreeze: per Q < F qff il taper del residuo e' quello "
                                  "della riga F qff.  0 = taper mobile (produzione).  1 = gara qff / Q ~ 0 senza la "
                                  "pendenza spuria del taper (a P = 0.85 valeva +4.5 delta a favore di Q ~ 0), riga "
@@ -623,6 +629,10 @@ def main(argv=None):
             cmd += ["--residual-qmax-lambda", f"{cfg['uv_guard_lambda']:.15g}"]
         if cfg["uv_complement"] > 0.0:
             cmd += ["--uv-complement", f"{cfg['uv_complement']:.15g}"]
+        if cfg["omega_per_row"]:
+            cmd += ["--omega-per-row"]
+        if cfg["skip_guard_rows"]:
+            cmd += ["--skip-guard-rows"]
         if cfg["taper_sigma0"] > 0.0:
             cmd += ["--taper-sigma0", f"{cfg['taper_sigma0']:.15g}"]
         if cfg["control_analytic"]:

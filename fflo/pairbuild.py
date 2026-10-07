@@ -152,6 +152,12 @@ def parse_args() -> argparse.Namespace:
                              "graduata se PHIPANEL_GRADED_MIN > 0) (2026-10-02)")
     parser.add_argument("--residual-qmax-lambda", type=float, default=0.0,
                         help="pair_gamma --residual-qmax-lambda: righe con Q >= F Lambda usano solo Gamma0 (0 = spento)")
+    parser.add_argument("--omega-per-row", action="store_true",
+                        help="impi_table --omega-per-row: ogni riga sulla propria griglia in Omega, interpolata su "
+                             "quella comune (~4x piu' veloce con molte righe) (2026-10-07)")
+    parser.add_argument("--skip-guard-rows", action="store_true",
+                        help="impi_table --skip-q-min F Lambda con F = --residual-qmax-lambda: le righe della guardia UV "
+                             "non vengono integrate (pair_gamma non le usa) (2026-10-07)")
     parser.add_argument("--uv-complement", type=float, default=0.0,
                         help="pair_gamma --uv-complement: complemento |p| > Lambda col vuoto spostato da sigma0 "
                              "(0 = spento) (2026-10-06)")
@@ -412,6 +418,10 @@ def main() -> None:
             command += ["--eps-window-only"]
         if args.control_analytic:
             command += ["--control-analytic"]
+        if args.omega_per_row:
+            command += ["--omega-per-row"]
+        if args.skip_guard_rows and float(args.residual_qmax_lambda) > 0.0:
+            command += ["--skip-q-min", f"{float(args.residual_qmax_lambda) * float(args.bubble_p_int_max):.15g}"]
         env = dict(os.environ)
         env.update(
             IMPI_INTERNAL_REBUILD="1",
