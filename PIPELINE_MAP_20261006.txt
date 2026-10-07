@@ -1,0 +1,334 @@
+FFLO — mappa di un ciclo, dal comando ai cubi nuovi        versione 2026-10-06
+==============================================================================
+
+Riferimenti file:riga dell'albero di lavoro di X_FFLO_SLIM/ al commit a0756a7
+(2026-10-06).  ★ = cambiato o nuovo rispetto alla mappa del 2026-10-01.
+Tutte le novità sono opzioni spente di default: con gli argomenti di una
+ricetta vecchia il codice rifà quella ricetta (CAMBIAMENTI_DA_FINAL.md).
+
+  ξ_kσ = k²/m − μ_σ        G = 1/(ω − ξ − (ReΣ − σ₀) − i·ImΣ + iη)
+  A = −(1/π) Im G          n_σ = ∫ k·n(k) dk   (peso lineare, no 2π)
+  esempio P = 0.90 (seed a μ medio 1:  μ_σ = 1 ± P)
+  μ_up=1.9  μ_dn=0.1  m=1  ⇒  kF_up=1.378405  kF_dn=0.316228  qff=1.062177
+  target: n_σ = μ_σ/2          accoppiamento critico: g_c = −4π·shift − ½ ln 2
+
+★ IN BREVE, cosa è cambiato dal 1/10
+  · ricette FINAL → FINAL2 → t_frz → HP → hpfix → L6 → L6fix (livello 0)
+  · pin: qff-or-zero e qff-or-zero-fit (gara fra il canale Q≈0 e qff)
+  · pair_gamma: taper congelato a qff (qfreeze), taper qcut, guardia UV,
+    KK fine del riferimento.  Il taper mobile qkin decideva la gara ad alta P
+  · bolla: finestre in p graduate a kF, parte coerente phipanel graduata,
+    A0 analitica nel controllo, E del modello QP interpolata come E − k²,
+    blocco lineare del reticolo fisso, unione in ε insieme ad A0 analitica,
+    regola che spegne il controllo sui QP larghi (QP_CONTROL_RMAX)
+  · Λ della bolla: 4 basta fino a P ≈ 0.85; da 0.90 serve Λ = 6
+  · Σ: 193 nodi ω più blocco fitto attorno a 0, righe k a kF(1 ∓ d)
+  · controllo esatto indipendente: test/static_gamma.py (asse immaginario,
+    solo verifica)
+
+
+╔═══ LIVELLO 0 · tu ═════════════════════════════════════════════════════════╗
+
+   ★ le ricette (ognuna = la precedente + le manopole indicate)
+     PROD     test/submit.sh: --pintmax 12 --k-update-max 8 --eta-floor
+              exact_zero --lattice-n-tail 100 --sigma-nomega 97
+              --high-k-sigma pair-contact --contact-tail --prune-keep 2
+     FINAL    test/submit_final.sh: + finestre p a kF (0.08 × 21),
+              --lattice-dw 2.5e-4, 21 nodi angolari a kF, Σ 193 ω + blocco
+              fitto, righe Σ a kF(1 ∓ 0.03…0.6), pin qff-or-zero
+     FINAL2   test/submit_final2.sh (ARGS_BASE): finestre p graduate
+              (--impi-p-graded-min 1e-4, 16 nodi), parte coerente phipanel
+              graduata, riga Σ anche a kF(1 ∓ 0.01).   Taper: qkin (default)
+     t_frz    + --taper-qfreeze 1 --ref-kk-fine-step 2.5e-4, PIN=qff-or-zero-fit
+     HP       + --taper-mode qcut_cosine --taper-stop 10 --uv-guard-lambda 2
+              --alpha 0.2
+     hpfix    + --control-analytic --qp-e-interp-k2 --coherent-nk 192
+              --lattice-n-linear 160          (Λ = 4: va bene fino a 0.85)
+     L6       + --bubble-lambda 6 --p-nodes 46   (P ≥ 0.90), PIN=qff
+     L6fix    + --impi-eps-union 0.12 --qp-control-rmax 1
+              (correzione del rumore della bolla a Ω < 0; in prova)
+   APERTO: il passo uniforme in p andrebbe dimezzato (--p-nodes 61 a Λ = 4,
+     91 a Λ = 6): a Ω > 0 l'errore scende da 11% a 1% (sonda locale del 6/10)
+
+ ★ cd test && DRY=1 POLS="0.95" SUFFIX=L6fix PIN=qff SOURCES="0.95:P0p95_L6" \
+        ARGS_EXTRA="$EXTRA" ./submit_final2.sh          (cluster)
+   python3 test/run_test.py --out out/x <ARGS>          (portatile)
+        │                                      │
+        │  submit_final2.sh: ARGS = ARGS_BASE  │  test/run_test.py:49
+        │  + ARGS_EXTRA (vince l'ultimo); seed │  CONFIG = [ 75 manopole ] ★
+        │  copiato o con la griglia k rifatta  │  --help le elenca tutte
+        │  (reseed_regrid.py); niente virgole  │  <out>/config.json scritto
+        │  in ARGS (sbatch le usa come separ.) │  PRIMA di calcolare
+        ▼                                      │
+╔═══ LIVELLO 1 · scheduling (solo cluster) ════╪═════════════════════════════╗
+                                               │
+   test/run.slurm                              │
+     28 cpu · 120 GB · 4h · account=teorica    │
+     run_test.py --workers 28 --time-budget 215│  run.slurm:35
+     a fine job, se iterazioni < TARGET, si    │
+     risottomette da solo        run.slurm:43  │
+     (AUTOCHAIN=0 lo spegne)                   │
+     LADDER: passa al P successivo  :47-63     │
+   ★ test/run_bubble.slurm: una variante di    │
+     bolla a un passo (bubble_audit.py)        │
+        └──────────────────┬───────────────────┘
+                           ▼
+╔═══ LIVELLO 2 · ripresa e budget ═══════════════════════════════════════════╗
+
+   last_complete_iteration(out/$TAG)                    run_test.py:324
+        │  tiene la iterNNN più alta con ENTRAMBI i cubi
+        ▼
+   LAST ──► UP, DN    oppure il seed --up/--down        run_test.py:400-407
+        ▼
+   np.load(UP) ──► mu_up, mu_dn, k_max                  :427-432
+        ├──► qff = √mu_up − √mu_dn
+        ├──► q_table_max = min(20, k_max − Λ − 0.1)      :436
+        │      con Λ = 6: 19.03 (nessun taglio nascosto di Λ)
+        └──► k_update_max = 8                            :437
+        ▼
+   N = min(iters, TARGET − LAST)                         :419-422
+ ★ variabili d'ambiente passate ai figli                  :462-488
+     QP_E_INTERP_K2 (:469), QP_CONTROL_RMAX (:477), COHERENT_*, IMPI_P_*
+     OMP/MKL/OPENBLAS = 1 (setdefault :488): parallelismo a processi
+   un'iterazione NON parte se minuti usati + 1.15·ultima > budget  :515-519
+
+
+╔═══ LIVELLO 3 · IL CICLO ═════════════════════════════  per i in 1..N  ═════╗
+
+   griglia q:  smooth_multicenter_grid (def :309)          run_test.py:531-535
+               core [0, 2.2] centri {0, qff} + tail [2.2, q_table_max]
+               └─► 74-76 nodi q, addensati su 0 e su qff
+                          ▼
+┌─── STADIO 1 · pairbuild ───────────────────────────────────────────────────┐
+│  fflo/pairbuild.py · main @219      lanciato da run_test.py:561-617        │
+│                                                                            │
+│   1. qp_model_from_cube(up/down)          pairbuild.py:240 → qp_cube.py:81 │
+│      → extract_qp_dyson                    qp_dyson.py:31                  │
+│        f = w − ξ − (ReΣ − σ₀) = 0           (:86)  polo di Dyson           │
+│        z = 1/(1 − dReΣ/dω), ≤ 1             (:106-125)                     │
+│        g = z·(|ImΣ| + η)                    (:129)  larghezza Γ_k          │
+│      ★ QP_CONTROL_RMAX: Z → 0, con una rampa, dove r = Γ/max(|E|,0.05) >   │
+│        RMAX/2 (qp_cube.py:102-114).  Ad alta P l'estrattore cambia ramo    │
+│        per il minoritario a k ≈ 0.9-1.0 (Z fino a 0.5, Γ fino a 3)         │
+│      build_qp_cube → control/A0_up.npz, A0_down.npz   (:243, qp_cube:148)  │
+│        salva anche il modello qp_model_k/E/Z/G/floor                       │
+│                   ▼                                                        │
+│   2. subprocess  python -m fflo.impi_table          pairbuild.py:357-412   │
+│        residuo  A↑·A↓ − A0↑·A0↓  sulla griglia (p, φ, ε)                   │
+│        A ricostruita dalla Σ della cube (IMPI_INTERNAL_REBUILD=1, :412):   │
+│          _rebuild_a_bilinear  impi_table.py:250                            │
+│          γ = |ImΣ| + η  ⇒ il picco QP è largo Z·γ (3e-5 a kF↓, P=0.97)     │
+│      ★ A0: --control-analytic → lorentziana del modello QP calcolata       │
+│        esatta su (p, ε) e al momento del partner (impi_table.py:2323,      │
+│        adn_phi.py:855).  Senza: interpolata fra le righe della cube        │
+│      ★ --eps-window-only: solo i nodi ε della finestra T = 0 [0, Ω]        │
+│        (_compute_inline_control_scan :64)                                  │
+│      ★ --eps-union-core 0.12: nucleo del reticolo copiato su ε = Ω         │
+│        (_union_extra_nodes :142, _compute_inline_control_scan_union :155); │
+│        dal 6/10 compatibile con A0 analitica e finestra (:2579)            │
+│        ──► impi/impi_residual_grid.npz                                     │
+│                   ▼                                                        │
+│   3. parte coerente QP×QP ANALITICA in ε     pairbuild.py:430-460          │
+│      ★ angle_mode phipanel (coherent_impi_phipanel analytic_bubble.py:533) │
+│        k: _feature_grid (:53) nk = --coherent-nk (192 in hpfix) + grappoli │
+│           graduati a kF (COHERENT_K_GRADED_MIN 1e-4, _N 40)                │
+│        φ: COHERENT_PHI_PANELS 12 + COHERENT_PHI_FEATURE_N 12               │
+│        larghezza minima: --qp-gamma-floor (default 1e-3, :442)             │
+│      ★ --coherent-kmax (0 = Λ, :441);  QP_E_INTERP_K2: E − k² lineare      │
+│        (analytic_bubble.py:43-51)                                          │
+│        ──► impi/impi_table.npz:  ImPi = ImPiGridResidual + ImPiQPQP        │
+│                   ▼                                                        │
+│   4. pair_gamma (con --skip-pair lo chiama run_test, :618-660)             │
+│        Γ⁻¹ = Γ₀⁻¹(η = 0.002) − KK[(ImΠ_num − ImΠ_rif)·w_Q(Ω)]              │
+│        assemblaggio: pair_gamma.py:1074-1089                               │
+│        KK: kk_on_tapered_residual_native :773                              │
+│        taper w_Q (_taper_weight_on_grid :618):                             │
+│          qkin_cosine (default): fine mobile in Q   ⚠ falsava la gara       │
+│        ★ qcut_cosine: fine = max(Q² + 2Λ² − μ↑ − μ↓ − 5, (Q+kF↑)² − μ↓ +   │
+│          20) (_qcut_end :553); intero fino a fine − stop                   │
+│        ★ --residual-taper-qfreeze 1: per Q < qff il taper di qff (:912)    │
+│        ★ --residual-qmax-lambda 2: righe Q ≥ 2Λ solo Γ₀ (:1159)            │
+│        ★ --ref-kk-fine-step: KK fine del riferimento ai suoi bordi (:1010) │
+│        guardia di segno su ImΓ⁻¹ (:1204): azzera le celle col segno        │
+│        sbagliato, NON tocca ReΓ⁻¹                                          │
+│        ──► pair/pair_gamma_table.npz  (q, omega, ReInvGamma, ImInvGamma)   │
+└──────────────────────────────┬─────────────────────────────────────────────┘
+            log: ReInvGamma(w~0) a Q=0 e qff           run_test.py:677
+            status.sh: Q0-qff in δ (> 0 vince Q≈0)
+                               ▼
+┌─── STADIO 2 · density ─────────────────────────────────────────────────────┐
+│  fflo/density.py · main @1327       lanciato da run_test.py:683-684        │
+│                                                                            │
+│   1. load_seed(up/down)                     density.py:77, chiamata :1502  │
+│   2. il pin di Thouless                     density.py:1540-1600           │
+│        qff               → riga più vicina a qff                           │
+│      ★ qff-or-zero       → la più alta fra qff e la riga Q0+               │
+│      ★ qff-or-zero-fit   → Q≈0 = fit a + bQ² sulle righe 0.02-0.15 qff     │
+│                            (:1559, override dello shift :1595)             │
+│        apply_shift_to_pair_table            :1602 → pair_shifted.py:92     │
+│          shift = ReΓ⁻¹(Q_pin, 0) + δ        (pair_shifted.py:154)          │
+│          --eta-floor exact_zero             (:165-173)                     │
+│          A_pair = −(1/π) Im[1/(ReΓ⁻¹−shift + i ImΓ⁻¹)]                     │
+│        ──► density/proxy_pair_pinned.npz                                   │
+│   3. contatto  Δ∞² = −∫q[∫_{Ω≤0} A_pair dΩ]dq/(2π),  C = Δ∞²/4             │
+│        pair_contact_from_shifted_table      def :301, chiamata :1637       │
+│   4. finestra di update  k ≤ 8                       :1672-1702            │
+│   5. Σ fresca  memory_safe_im_sigma (def :749, chiamata :1718)             │
+│        └─► _im_sigma_row_pair_native        sigma_engine.py:380            │
+│            ImΣ(k,w) = −π/(2π)² ∫Q dQ dθ dΩ A_pair(Q,Ω) A_f(|Q−k|,Ω−w) K    │
+│            A_pair usata SOLO sui suoi nodi (q, Ω); in Q pannelli GL con    │
+│            A_pair interpolata linearmente fra le righe                     │
+│      ★ nodi ω di Σ: --sigma-nomega 193 equispaziati negli indici di w_base │
+│        + blocco fitto |ω| ≤ 0.06 passo 2 (:1703-1714)                      │
+│      ★ nodi k di Σ: --sigma-nk 18 (farthest point, :800) + ancore a        │
+│        kF(1 ∓ d), d = 0.01, 0.03, 0.1, 0.3, 0.6 (:766-794, :1730)          │
+│        oltre k = 8: Σ di contatto Δ∞²/(ω + ξ_int + iη_c)  (:1752-1757)     │
+│   6. KK ImΣ → ReΣ   kk_re_pv_linear (kramers_kronig.py:656)  density :1845 │
+│        SIGMA_KK_MODE = legacy (:1799): coda 1/ln² non sottratta            │
+│   7. σ₀ = ReΣ(kF, 0) (modo fermi)            sigma_engine.py:840-852       │
+│        --sigma0-mode-{up,down} fermi | density | none  (density :1452)     │
+│   8. mixing Σ = α·fresca + (1−α)·vecchia      density.py:2041-2043         │
+│   9. pole_aware_rebuild (def :1109, chiamata :2045)                        │
+│        find_qp_poles_dyson  sigma_engine.py:1012                           │
+│        rebuild_omega_per_k  sigma_engine.py:1165                           │
+│        rebuild_a_from_mixed_sigma_1d  sigma_engine.py:759                  │
+│  10. n(k) = ∫_{−∞}^0 A dω  occupied_nk :108;  ★ occupied_nk_fine :176      │
+│        (polo fine, solo diagnostica);  n = ∫₀⁸ k n dk + C/(2·8²)           │
+│        density_with_contact_tail  def :250, chiamata :2090                 │
+│  11. density_results.npz (:2332), density_summary.txt                      │
+│  12. next_cubes/A_komega_spin{up,down}_iterNNN.npz      :2181-2192         │
+└──────────────────────────────┬─────────────────────────────────────────────┘
+        log: PAIR (:732)  GAP (:742)  TIME (:744)  NK4dn (:753)
+        PRUNE (--prune-keep 2): snap/iterNNN.npz e sigmaNNN.npz, poi i file
+        grossi più vecchi delle ultime 2 iterazioni sono cancellati (:758)
+                    up, down = i due cubi nuovi        run_test.py:757
+                               └──────────►  iterazione i+1
+
+
+───────────────────────────────────────────────────────────────────────────
+NOTA 1 · INTEGRALI
+───────────────────────────────────────────────────────────────────────────
+
+  Π — bolla di coppia: tre pezzi
+    ImΠ(Q,Ω) = Grid[A↑A↓ − A0↑A0↓] + Analitica[A0↑A0↓]      impi_table.py:12
+    · Grid: fflo/kramers_kronig.py:387 compute_impi_raw_totals_for_slice,
+      una fetta Ω alla volta: p a trapezio (p_integration_mode plain),
+      ε a pannelli sui gomiti (panel_kinks).  La media angolare del partner
+      è già fatta in adn_phi.precompute_kjac_integrated_slice (:833) con la
+      geometria phipanel (build_phipanel_geometry_cache :686)
+    · Analitica: analytic_bubble.py:75 (formula), :186 (accumulatore),
+      :533 (phipanel).  ε integrato ESATTO nella finestra [0, Ω]:
+        π ∫₀^Ω L1(ε) L2(Ω−ε) dε  (residui: :75-120;  stabile: :143)
+    · La decomposizione è esatta per QUALSIASI A0, purché sia la stessa nei
+      due termini.  A0 serve a togliere i picchi QP stretti alla griglia;
+      dove A0 non assomiglia ad A crea solo cancellazione  ★ (RMAX)
+
+  Γ⁻¹ — pair_gamma.py:1074-1089
+        Γ⁻¹ = Γ₀⁻¹(Q, Ω; η=0.002) − KK[(ImΠ_num − ImΠ_rif)·w_Q(Ω)]
+        Γ₀⁻¹ di vuoto: kramers_kronig.py:872 g0_inverse
+
+  Σ — sigma_engine.py:380-540
+        ImΣ(k,w) = −π/(2π)² ∫ Q dQ dθ dΩ A_pair(Q,Ω) A_f(|Q−k|, Ω−w) K(w,Ω)
+        K = +1 su Ω∈(0,w),  −1 su (w,0);   taglio angolare a |p| ≤ pintmax
+        oltre k = 8: density.py:1752-1757
+
+  KK      kramers_kronig.py:656 kk_re_pv_linear (PV esatto sul lineare a tratti)
+  Pin     pair_shifted.py:154   ReΓ_pin⁻¹(Q_pin, 0) = −δ
+  Contatto density.py:301;  densità density.py:108 e :250
+  Dyson    qp_dyson.py:86-129
+
+  ★ CONTROLLO ESATTO (solo verifica, non nel ciclo)
+    test/static_gamma.py: ReΓ⁻¹(Q, 0) dalla cube sull'asse di Matsubara,
+    senza KK, taper né A0; Γ₀ a η → 0; D_Λ estrapolato in 1/Λ²
+    out/static_gamma/*.log: g_c e gara esatti contro le tabelle
+    out/integration_audit/probe_090/: A·A per forza bruta a Q = 0 (1D)
+
+
+───────────────────────────────────────────────────────────────────────────
+NOTA 2 · DOVE SONO g E ε₀
+───────────────────────────────────────────────────────────────────────────
+
+  (a) ε₀ — nel cubo (chiave eps0): kramers_kronig.py:89-100, pair_gamma.py:388
+  (b) g = ½ ln(ε₀/2)                proxy.py:189
+  (b') g_c = −4π·shift − ½ ln 2     (ε₀ = 1);  1 δ = 10⁻³ in ReΓ⁻¹ ↔ 0.0126 in g
+  (c) g₀ = −(1/8π) ln((Λ² + ε₀)/ε₀)  kramers_kronig.py:1027, pair_gamma.py:856
+      Λ = 4: −0.112730      Λ = 6: −0.143674
+  (d) in qp_dyson.py la variabile g è la LARGHEZZA Γ_k
+
+
+───────────────────────────────────────────────────────────────────────────
+NOTA 3 · FAR GIRARE UN CICLO
+───────────────────────────────────────────────────────────────────────────
+
+  Cluster (da test/):
+    DRY=1 POLS="0.90 0.95" SUFFIX=… PIN=qff SOURCES="0.90:P0p90_hp …" \
+      ARGS_EXTRA="$EXTRA" ./submit_final2.sh        (prima a secco)
+    ./status.sh
+    sbatch --export=ALL,VARIANT=hpfix_ucaZ run_bubble.slurm   (bolla a un passo)
+  Portatile:
+    rsync -av --include='P0p*_L6/' --include='*/snap/' --include='*/snap/*.npz' \
+      --include='*/loop.log' --exclude='*' ophfe1:<bundle>/out/ out/cluster/
+    python3 test/integration_audit/bubble_audit.py compute --run P0p90_hp --it 19 \
+      --base out/cluster --cubes out/cluster/P0p90_hp/iter018/next_cubes \
+      --qset small|edge|plateau --variants hpfix_union012,hpfix_ucaZ
+    python3 test/static_gamma.py run <cubes> --table <pair_gamma_table.npz>
+  Tempi per iterazione (28 core): HP 11-17 min, L6 12-18, FINAL2 ~34;
+    l'unione in ε aggiunge ~50% alla bolla.  Calcoli locali pesanti: sempre
+    sotto systemd-run MemoryMax, pochi worker.
+
+
+───────────────────────────────────────────────────────────────────────────
+NOTA 4 · DOVE E COME VENGONO FATTE LE GRIGLIE
+───────────────────────────────────────────────────────────────────────────
+
+A) COSTRUITE A RUNTIME
+
+  q (tabella di coppia)        run_test.py:531-535 → :309   74-76 nodi
+
+  Ω della bolla               impi_table.py:2199 build_omega_lattice
+       (lattice_grids.py:67): multipli di dw; blocco lineare (turbo: 40 nodi
+       a dw 1e-3 = ±0.04; ★ --lattice-n-linear lo fissa), code int-sinh
+       (--lattice-n-tail), + finestre di feature (zero_and_thresholds)
+  ε della bolla               impi_table.py:2268-2281
+     ★ --eps-lattice-n-tail: coda del solo reticolo in ε (Codex, 6/10)
+     ★ unione: nucleo |ε| ≤ 0.12 copiato su ε = Ω per ogni Ω
+
+  p (residuo della bolla)      pairbuild.py:258-307 → impi_table.py:1072-1182
+       31 nodi lineari su [0, Λ] (turbo; --p-nodes) + finestre a kF↑ e kF↓
+       (--p-feature-width 0.08, --p-feature-nodes 16, graduate con
+       IMPI_P_GRADED_MIN 1e-4)  ⇒ 97 nodi.  Trapezio.
+     ★ ATTENZIONE (6/10): lontano dai kF il passo è 0.133.  A Ω > 0 il
+       contributo delle particelle del maggioritario si spegne con una rampa
+       larga ~0.1 a p_W = √(μ↑ + Ω), che si muove con Ω: con passo 0.133 la
+       rampa cade in una cella sola, errore fino all'11% su ImΠ(Q=0, Ω≈0.5).
+       Passo 0.067 (61 nodi a Λ = 4): errore ~1%
+
+  φ (partner, residuo)         adn_phi.py:686  phipanel: pannelli GL + finestre
+       in k₂ attorno ai kF (graduate con PHIPANEL_GRADED_MIN); senza feature
+       Gauss-Chebyshev (_add_chebyshev_full_panel)
+
+  k e φ della parte coerente   analytic_bubble.py:53, :533 (vedi stadio 1.3)
+
+  ω dove Σ è valutata          density.py:1703-1714
+       193 nodi equispaziati negli indici di w_base + blocco |ω| ≤ 0.06
+  k dove Σ è valutata          density.py:749-800
+       18 nodi farthest point + ancore a kF(1 ∓ d)  ⇒ 28 righe (= 28 core)
+  θ e q dentro Σ               sigma_engine.py:380-540
+       θ: n_theta 32;  q: Gauss-Legendre per pannello (SIGMA_PN_Q_GL_N)
+  ω per riga (rebuild)         sigma_engine.py:1165 rebuild_omega_per_k
+
+B) EREDITATE DAL CUBO
+  k (406 punti, [1e-4, 25.13]) e w_base (721 punti, [−630, 630]).  Per una
+  nuova P la griglia k si rifà con test/reseed_regrid.py (submit_final2.sh
+  lo fa da sé quando la sorgente è a un'altra P).
+
+C) DOVE STANNO I PICCHI STRETTI (★ 6/10, cosa sfugge alle griglie)
+  · polo QP del minoritario: largo Z·(|ImΣ| + η) ~ 3e-5..1e-4 ad alta P;
+    si sposta con ε e con φ ⇒ non risolvibile: va cancellato da A0 (stessa
+    posizione e peso) o integrato analiticamente
+  · livello di Fermi del minoritario a ε = Ω  ⇒ unione in ε
+  · rampa del maggioritario a p_W(Ω)          ⇒ passo in p più fitto
+  · ramo molecolare della coppia a Q < qff: polo a Ω_b ≈ 0.01-0.03 (P=0.97),
+    ImΓ⁻¹ ~ 1e-6, largo ~1e-4, peso ~1/0.012: in Σ entra campionato da un
+    nodo Ω per riga e interpolato linearmente in A fra le righe Q.
+    Interpolare Γ⁻¹ invece di A e integrare il polo esattamente: da fare

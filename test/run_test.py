@@ -249,6 +249,15 @@ CONFIG = [
     ("uv-guard-lambda", 0.0,     "pair_gamma --residual-qmax-lambda: righe con Q >= F Lambda (fuori dal supporto della "
                                  "bolla numerica) usano solo Gamma0.  2 chiude il circolo ultravioletto visto con qcut a "
                                  "P = 0.80 (2026-10-04).  0 = spento"),
+    ("uv-complement", 0.0,       "pair_gamma --uv-complement: aggiunge alla bolla il complemento |p| > Lambda di particelle "
+                                 "libere con mu -> mu + sigma0 (cube) e, con uv-guard-lambda, usa oltre la guardia il "
+                                 "vuoto spostato invece di quello nudo.  Toglie il picco di ReGamma^-1 a Q = 2 Lambda "
+                                 "(+31 delta a Lambda 4) e la deriva delle righe da Q ~ 0.7 Lambda (-5..-23 delta); g e "
+                                 "gara invariati (esatto statico P = 0.90).  0 = spento (2026-10-06)"),
+    ("taper-sigma0", 0.0,        "pair_gamma --taper-sigma0: taper qcut sulle energie vestite (mu -> mu + sigma0).  A "
+                                 "Lambda 4 toglie gran parte della sottostima di g ad alta P (0.90 HP: 0.967 -> 1.044, "
+                                 "esatto 1.030) ma sposta la gara di +0.3..0.6 delta verso Q ~ 0: da verificare a "
+                                 "0.95/0.97 prima di usarlo.  0 = spento (2026-10-06)"),
     ("taper-qfreeze", 0.0,       "pair_gamma --residual-taper-qfreeze: per Q < F qff il taper del residuo e' quello "
                                  "della riga F qff.  0 = taper mobile (produzione).  1 = gara qff / Q ~ 0 senza la "
                                  "pendenza spuria del taper (a P = 0.85 valeva +4.5 delta a favore di Q ~ 0), riga "
@@ -612,6 +621,10 @@ def main(argv=None):
             cmd += ["--residual-taper-qfreeze", f"{cfg['taper_qfreeze']:.15g}"]
         if cfg["uv_guard_lambda"] > 0.0:
             cmd += ["--residual-qmax-lambda", f"{cfg['uv_guard_lambda']:.15g}"]
+        if cfg["uv_complement"] > 0.0:
+            cmd += ["--uv-complement", f"{cfg['uv_complement']:.15g}"]
+        if cfg["taper_sigma0"] > 0.0:
+            cmd += ["--taper-sigma0", f"{cfg['taper_sigma0']:.15g}"]
         if cfg["control_analytic"]:
             cmd += ["--control-analytic"]
         fix = cfg["truncation_fix"]
@@ -654,7 +667,11 @@ def main(argv=None):
                 + (["--residual-taper-qfreeze", f"{cfg['taper_qfreeze']:.15g}"]
                    if cfg["taper_qfreeze"] > 0.0 else [])
                 + (["--residual-qmax-lambda", f"{cfg['uv_guard_lambda']:.15g}"]
-                   if cfg["uv_guard_lambda"] > 0.0 else []))
+                   if cfg["uv_guard_lambda"] > 0.0 else [])
+                + (["--uv-complement", f"{cfg['uv_complement']:.15g}"]
+                   if cfg["uv_complement"] > 0.0 else [])
+                + (["--taper-sigma0", f"{cfg['taper_sigma0']:.15g}"]
+                   if cfg["taper_sigma0"] > 0.0 else []))
             with open(os.path.join(itd, "truncfix_pair.log"), "w") as fh:
                 for step in steps:
                     rc = subprocess.run(step, env=env, cwd=HERE, stdout=fh,

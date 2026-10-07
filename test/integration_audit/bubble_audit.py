@@ -76,12 +76,38 @@ VARIANTS = {
                               "--eps-union-core", "0.12", "--eps-lattice-n-tail", "400"],
     # 2026-10-06 (Claude): unione + A0 analitica + finestra, con il controllo A0 coerente col picco vero
     # (pavimento 1e-5 invece di 1e-3) e/o senza i "QP" larghi del modello (QP_CONTROL_RMAX, vedi qp_cube)
+    # 2026-10-06 (Claude): solo la griglia in p piu' fitta (passo 0.067 invece di 0.133), nient'altro
+    # bolla delle run L6 (hpfix + Lambda 6, 46 nodi in p) (2026-10-07)
+    "hpfixL6": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16", "--control-analytic",
+                "--coherent-nk", "192", "--lattice-n-linear", "160", "--bubble-p-int-max", "6", "--p-nodes", "46"],
+    # L6 + cura del rumore a Omega < 0 (unione in eps 0.12 + regola sui QP larghi, env QP_CONTROL_RMAX) (2026-10-07)
+    "hpfixL6_uz": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16", "--control-analytic",
+                   "--coherent-nk", "192", "--lattice-n-linear", "160", "--bubble-p-int-max", "6", "--p-nodes", "46",
+                   "--eps-union-core", "0.12"],
+    # come hpfixL6_uz con griglia uniforme in p a passo 0.067 (91 nodi su [0, 6]) (2026-10-07)
+    "hpfixL6_uz_p91": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16", "--control-analytic",
+                       "--coherent-nk", "192", "--lattice-n-linear", "160", "--bubble-p-int-max", "6", "--p-nodes", "91",
+                       "--eps-union-core", "0.12"],
+    # come hpfixL6_uz con tutte le griglie angolari raddoppiate (pannelli 10 -> 20, nodi attorno a kF 21 -> 41;
+    # parte coerente via env 12 -> 24): la riga qff (tangenza) dipende dall'angolo, Q = 0 no (2026-10-07)
+    "hpfixL6_uz_ang2": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16", "--control-analytic",
+                        "--coherent-nk", "192", "--lattice-n-linear", "160", "--bubble-p-int-max", "6", "--p-nodes", "46",
+                        "--eps-union-core", "0.12", "--angular-nodes", "20", "--angular-feature-nodes", "41"],
+    # come hpfixL6_uz con 181 nodi uniformi in p su [0, 6] (passo 0.033): convergenza del residuo a griglia (2026-10-07)
+    "hpfixL6_uz_p181": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16", "--control-analytic",
+                        "--coherent-nk", "192", "--lattice-n-linear", "160", "--bubble-p-int-max", "6", "--p-nodes", "181",
+                        "--eps-union-core", "0.12"],
+    "hpfix_p61": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16",
+                  "--control-analytic", "--coherent-nk", "192", "--lattice-n-linear", "160", "--p-nodes", "61"],
     "hpfix_ucaF": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16",
                        "--control-analytic", "--coherent-nk", "192", "--lattice-n-linear", "160",
                        "--eps-union-core", "0.12", "--qp-gamma-floor", "1e-5"],
     "hpfix_ucaZ": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16",
                        "--control-analytic", "--coherent-nk", "192", "--lattice-n-linear", "160",
                        "--eps-union-core", "0.12"],
+    "hpfix_ucaZP": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16",
+                    "--control-analytic", "--coherent-nk", "192", "--lattice-n-linear", "160",
+                    "--eps-union-core", "0.12", "--p-nodes", "61"],
     "hpfix_ucaZF": ["--coherent-angle-mode", "phipanel", "--p-feature-nodes", "16",
                        "--control-analytic", "--coherent-nk", "192", "--lattice-n-linear", "160",
                        "--eps-union-core", "0.12", "--qp-gamma-floor", "1e-5"],
@@ -164,6 +190,25 @@ VARIANT_ENV = {
     # come in test/run_test.py con le manopole di submit_final2.sh
     "f2": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4", "COHERENT_PHI_GRADED_MIN": "1e-4",
            "COHERENT_K_GRADED_N": "40", "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12"},
+    "hpfixL6_uz_p91": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                       "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                       "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1",
+                       "QP_CONTROL_RMAX": "1"},
+    "hpfixL6_uz_ang2": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                        "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                        "COHERENT_PHI_PANELS": "24", "COHERENT_PHI_FEATURE_N": "24", "QP_E_INTERP_K2": "1",
+                        "QP_CONTROL_RMAX": "1"},
+    "hpfixL6_uz_p181": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                        "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                        "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1",
+                        "QP_CONTROL_RMAX": "1"},
+    "hpfixL6_uz": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                   "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                   "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1",
+                   "QP_CONTROL_RMAX": "1"},
+    "hpfixL6": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1"},
     "hpfix_eps100": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
                      "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
                      "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1"},
@@ -185,12 +230,18 @@ VARIANT_ENV = {
                               "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
                               "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12",
                               "QP_E_INTERP_K2": "1"},
+    "hpfix_p61": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                  "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                  "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1"},
     "hpfix_ucaF": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
                    "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
                    "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1"},
     "hpfix_ucaZ": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
                    "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
                    "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1", "QP_CONTROL_RMAX": "1"},
+    "hpfix_ucaZP": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
+                    "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
+                    "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1", "QP_CONTROL_RMAX": "1"},
     "hpfix_ucaZF": {"IMPI_P_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_MIN": "1e-4",
                    "COHERENT_PHI_GRADED_MIN": "1e-4", "COHERENT_K_GRADED_N": "40",
                    "COHERENT_PHI_PANELS": "12", "COHERENT_PHI_FEATURE_N": "12", "QP_E_INTERP_K2": "1", "QP_CONTROL_RMAX": "1"},
@@ -262,10 +313,27 @@ def q_rows(q, qff, qset):
         low = q[q <= 0.4 * qff]
         near = q[(q >= 0.9 * qff) & (q <= 1.1 * qff)]
         return np.unique(np.concatenate([low, 0.5 * (low[:-1] + low[1:]), near]))
+    if qset == "plateau":
+        # 2026-10-06 (Claude): tutte le righe di produzione dell'altopiano (Q <= 0.8 qff) piu' quelle attorno a qff,
+        # per misurare quanto e' liscio ReGamma^-1 da una riga all'altra (posizione del polo molecolare)
+        return np.unique(np.concatenate([q[(q > 1e-9) & (q <= 0.8 * qff)], q[(q >= 0.97 * qff) & (q <= 1.03 * qff)]]))
     if qset == "edge":
         # solo la riga Q0+ (pairbuild aggiunge 0, qff e la riga UV): prova veloce del bordo di Lambda
         nz = np.flatnonzero(q > 1e-9)
         return np.array([q[nz[np.argmin(q[nz])]]])
+    if qset == "plateau_lite":
+        # 2026-10-07 (Claude): una riga si' e una no del plateau (Q <= 0.8 qff) e quattro attorno a qff, per il
+        # confronto veloce del plateau con l'esatto statico (piatto entro 0.02 delta sullo stato L6 0.95 it30)
+        low = q[(q > 1e-9) & (q <= 0.8 * qff)][::2]
+        near = q[(q >= 0.97 * qff) & (q <= 1.03 * qff)][::2]
+        return np.unique(np.concatenate([low, near]))
+    if qset in ("uv4", "uv6"):
+        # 2026-10-07 (Claude): Q0+ e righe di produzione a 0.5..3 Lambda (Lambda 4 o 6): deriva da ~0.7 Lambda,
+        # salto della guardia a 2 Lambda, prova di --uv-complement / --taper-sigma0 contro l'esatto statico
+        lam = 4.0 if qset == "uv4" else 6.0
+        nz = np.flatnonzero(q > 1e-9)
+        pick = {int(nz[np.argmin(q[nz])])} | {int(np.argmin(np.abs(q - f * lam))) for f in (0.5, 0.75, 1.0, 1.5, 1.9, 2.1, 3.0)}
+        return np.sort(q[sorted(pick)])
     if qset == "large":
         # righe di produzione a Q grande (Lambda < Q < 2 Lambda e oltre), dove la bolla con |p| <= Lambda
         # perde parte della shell: test di convergenza in Lambda (2026-10-05)
@@ -459,7 +527,7 @@ def main(argv):
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--cubes", default=None,
                     help="cartella con A_komega_spinup*.npz / spindown*.npz al posto di RUN/iter{IT-1}/next_cubes")
-    ap.add_argument("--qset", choices=("audit", "mid", "mid2", "dense", "small", "race", "large", "edge"), default="audit")
+    ap.add_argument("--qset", choices=("audit", "mid", "mid2", "dense", "small", "race", "large", "edge", "plateau", "uv4", "uv6", "plateau_lite"), default="audit")
     a = ap.parse_args(argv)
     if a.mode == "qinterp":
         return qinterp(a)

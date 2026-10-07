@@ -152,6 +152,11 @@ def parse_args() -> argparse.Namespace:
                              "graduata se PHIPANEL_GRADED_MIN > 0) (2026-10-02)")
     parser.add_argument("--residual-qmax-lambda", type=float, default=0.0,
                         help="pair_gamma --residual-qmax-lambda: righe con Q >= F Lambda usano solo Gamma0 (0 = spento)")
+    parser.add_argument("--uv-complement", type=float, default=0.0,
+                        help="pair_gamma --uv-complement: complemento |p| > Lambda col vuoto spostato da sigma0 "
+                             "(0 = spento) (2026-10-06)")
+    parser.add_argument("--taper-sigma0", type=float, default=0.0,
+                        help="pair_gamma --taper-sigma0: taper qcut sulle energie vestite (0 = spento) (2026-10-06)")
     parser.add_argument("--residual-taper-qfreeze", type=float, default=0.0,
                         help="pair_gamma --residual-taper-qfreeze: per Q < F qff il taper del residuo e' quello "
                              "della riga F qff (0 = mobile, produzione) (2026-10-03)")
@@ -493,6 +498,10 @@ def main() -> None:
             command += ["--residual-taper-qfreeze", f"{float(args.residual_taper_qfreeze):.15g}"]
         if float(args.residual_qmax_lambda) > 0.0:
             command += ["--residual-qmax-lambda", f"{float(args.residual_qmax_lambda):.15g}"]
+        if float(args.uv_complement) > 0.0:
+            command += ["--uv-complement", f"{float(args.uv_complement):.15g}"]
+        if float(args.taper_sigma0) > 0.0:
+            command += ["--taper-sigma0", f"{float(args.taper_sigma0):.15g}"]
         run(command, log=out / "pair.log")
 
     formula = (
