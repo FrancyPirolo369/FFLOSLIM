@@ -336,6 +336,25 @@ def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.n
     if angular_mode in {"kjac", "phipanel"}:
         _kf_feats = ctx.get("kquad_kf_features", None)
         if angular_mode == "phipanel":
+            # IMPI_PHI_ENERGY_STEP (2026-10-12, opt-in, 0 = off): angular nodes of the residual at partner momenta
+            # spaced in energy (adn_phi.partner_energy_k_nodes, from the control's QP model of the partner),
+            # instead of a +-kquad_feature_half_width window in k around kF
+            _pk = None
+            _es = float(os.environ.get("IMPI_PHI_ENERGY_STEP", "0") or 0.0)
+            _cq_dn, _cq_up = ctx.get("control_qp_dn", None), ctx.get("control_qp_up", None)
+            if _es > 0.0 and _cq_dn is not None:
+                from fflo.adn_phi import partner_energy_k_nodes
+                _mk, _mE, _mZ, _mG, _gf = _cq_dn
+                _gref = float(_gf)
+                if _cq_up is not None:
+                    _uE, _uG, _ugf = np.asarray(_cq_up[1], float), np.asarray(_cq_up[3], float), float(_cq_up[4])
+                    _near = np.abs(_uE) < 0.01
+                    if np.any(_near):
+                        _gref = float(np.min(np.maximum(_uG[_near], _ugf)))
+                _pk = partner_energy_k_nodes(np.asarray(_mk, float), np.asarray(_mE, float),
+                                             np.maximum(np.asarray(_mG, float), float(_gf)), g_ref=_gref, step=_es,
+                                             e_max=float(os.environ.get("IMPI_PHI_ENERGY_EMAX", "0.5")),
+                                             dk_max=float(os.environ.get("IMPI_PHI_ENERGY_DKMAX", "0.05")))
             geom_cache = build_phipanel_geometry_cache(
                 kd,
                 p_grid,
@@ -344,6 +363,7 @@ def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.n
                 n_phi_panel=int(ctx["n_kquad"]),
                 phi_panel_chunk_size=int(ctx["kquad_chunk_size"]),
                 k_features=_kf_feats,
+                partner_k_nodes=_pk,
                 k_feature_n_local=int(ctx.get("kquad_feature_n_local", 31)),
                 k_feature_half_width=float(ctx.get("kquad_feature_half_width", 0.05)),
             )
@@ -399,6 +419,35 @@ def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.n
                 geom_cache=geom_cache,
                 qp_model=ctx.get("control_qp_dn", None),
             )
+
+        # IMPI_PARTNER_TABLE (2026-10-12, opt-in): the angular average of the partner line, Abar(p, nu) with
+        # nu = Omega - eps, depends on (p, nu) only.  It was recomputed for every Omega slice (95% of the residual);
+        # here it is tabulated once per Q row on a nu grid (the eps lattice and the Omega grid, both mirrored, so the
+        # union nodes nu = -core and nu = 0 are exact) and interpolated linearly in nu.
+        if os.environ.get("IMPI_PARTNER_TABLE", "0").strip().lower() not in ("", "0", "false", "no", "off"):
+            _ngeo = int(os.environ.get("IMPI_PARTNER_TABLE_NGEO", "3000"))
+            _geo = np.geomspace(0.03, max(abs(float(np.min(omega_grid))), abs(float(np.max(omega_grid))), 0.06), max(_ngeo, 2))
+            _nu = np.concatenate([np.asarray(eps_grid, float), -np.asarray(eps_grid, float),
+                                  np.asarray(omega_grid, float), -np.asarray(omega_grid, float), [0.0], _geo, -_geo])
+            _lo, _hi = float(min(0.0, np.min(omega_grid))), float(max(0.0, np.max(omega_grid)))
+            _nu = np.unique(_nu[(_nu >= _lo - 1e-12) & (_nu <= _hi + 1e-12)])
+            _full_tab = _slice_provider(-1, 0.0, -_nu)
+            _ctrl_tab = _control_slice_provider(-1, 0.0, -_nu)
+
+            def _from_table(tab, omega_value, eps):
+                nu_q = float(omega_value) - np.asarray(eps_grid if eps is None else eps, float)
+                j = np.clip(np.searchsorted(_nu, nu_q), 1, _nu.size - 1)
+                t = ((nu_q - _nu[j - 1]) / np.maximum(_nu[j] - _nu[j - 1], 1e-300))[None, :]
+                inside = ((nu_q >= _nu[0] - 1e-12) & (nu_q <= _nu[-1] + 1e-12))[None, :]
+                vals = np.where(inside, (1.0 - t) * tab[0][:, j - 1] + t * tab[0][:, j], 0.0)
+                sup = np.where(inside, (1.0 - t) * tab[1][:, j - 1] + t * tab[1][:, j], 0.0)
+                return vals, sup
+
+            def _slice_provider(io: int, omega_value: float, eps: np.ndarray | None = None):  # noqa: F811
+                return _from_table(_full_tab, omega_value, eps)
+
+            def _control_slice_provider(io: int, omega_value: float, eps: np.ndarray | None = None):  # noqa: F811
+                return _from_table(_ctrl_tab, omega_value, eps)
 
         _p_int_mode = str(ctx.get("p_integration_mode", "plain"))
         _p_gl_n = int(ctx.get("p_gl_n", 8))
@@ -611,6 +660,16 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lattice-dw", type=float, default=1.0e-3)
     p.add_argument("--lattice-n-linear", type=int, default=120)
     p.add_argument("--lattice-n-tail", type=int, default=170)
+    p.add_argument(
+        "--lattice-ir",
+        type=float,
+        default=0.0,
+        help="2026-10-19: nodi geometrici +-[lattice_ir, lattice_dw) nei reticoli Omega ed eps (0 = spento). "
+             "Sotto dw la finestra (0, Omega) non ha nodi interni; con subcritical delta piccolo la scala "
+             "delta / s del modo critico scende sotto dw.",
+    )
+    p.add_argument("--lattice-ir-ppd", type=float, default=6.0,
+                   help="nodi per decade di --lattice-ir")
     p.add_argument(
         "--eps-lattice-n-tail",
         type=int,
@@ -960,6 +1019,17 @@ def load_cube_model_eta(path: Path) -> tuple[str, float]:
                 model = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
         eta = float(np.asarray(data["eta"]).reshape(-1)[0]) if "eta" in data.files else np.nan
     return str(model), float(eta)
+
+
+def add_geometric_ir_nodes(grid: np.ndarray, w_ir: float, w_top: float, per_decade: float) -> np.ndarray:
+    """Nodi geometrici +-[w_ir, w_top) a per_decade nodi per decade, aggiunti a una griglia che contiene lo 0
+    (2026-10-19).  w_ir <= 0 (o >= w_top) lascia la griglia com'e'."""
+    g = np.asarray(grid, dtype=float)
+    if not (float(w_ir) > 0.0 and float(w_top) > float(w_ir)):
+        return g
+    n = max(1, int(np.ceil(np.log10(float(w_top) / float(w_ir)) * float(per_decade))))
+    x = np.geomspace(float(w_ir), float(w_top), n + 1)[:-1]
+    return np.unique(np.concatenate([g, x, -x]))
 
 
 def maybe_enrich_omega_grid(
@@ -2238,6 +2308,9 @@ def main() -> None:
             n_tail_pos=int(args.lattice_n_tail),
             n_tail_neg=int(args.lattice_n_tail),
         )
+        omega_grid = add_geometric_ir_nodes(
+            omega_grid, float(args.lattice_ir), float(args.lattice_dw), float(args.lattice_ir_ppd)
+        )
         lattice_size = int(omega_grid.size)
         omega_lattice_base = np.asarray(omega_grid, dtype=float).copy()
         omega_grid = maybe_enrich_omega_grid(
@@ -2313,7 +2386,12 @@ def main() -> None:
             n_tail_pos=eps_lattice_n_tail,
             n_tail_neg=eps_lattice_n_tail,
         )
-        print(f"[impi] eps lattice: {eps_grid.size} nodes, tail={eps_lattice_n_tail}")
+        eps_grid = add_geometric_ir_nodes(
+            eps_grid, float(args.lattice_ir), float(args.lattice_dw), float(args.lattice_ir_ppd)
+        )
+        print(f"[impi] eps lattice: {eps_grid.size} nodes, tail={eps_lattice_n_tail}"
+              + (f", IR geometrico da {float(args.lattice_ir):g} ({float(args.lattice_ir_ppd):g}/decade)"
+                 if float(args.lattice_ir) > 0.0 else ""))
     else:
         eps_include_points = omega_grid if eps_mode == "split_omega" else None
         eps_grid = build_eps_grid(
@@ -2691,6 +2769,7 @@ def main() -> None:
             "control_wd": control_wd,
             "control_ad": control_ad,
             "control_qp_dn": control_qp_dn,
+            "control_qp_up": control_qp_up,
             "angular_mode": angular_mode,
             "routing": str(args.routing),
             "n_kquad": int(args.n_kquad),

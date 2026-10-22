@@ -1,0 +1,865 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[italian]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs}
+
+\newcommand{\up}{{\uparrow}}
+\newcommand{\dn}{{\downarrow}}
+\newcommand{\Log}{\operatorname{Log}}
+\newcommand{\sgn}{\operatorname{sgn}}
+\newcommand{\Rea}{\operatorname{Re}}
+\newcommand{\Ima}{\operatorname{Im}}
+\newcommand{\dd}{\mathrm{d}}
+
+\title{Sottrazione e add-back analitici nella pipeline \texttt{X\_FFLO\_SLIM}\\[2pt]
+\large bolla di coppia, $\Gamma^{-1}$, self-energy e densità (ricetta di produzione L6c/L6s)}
+\author{}
+\date{9 ottobre 2026, aggiornato il 12 ottobre 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\noindent Ogni formula qui sotto è quella implementata nel codice di produzione; tra parentesi
+il file e la funzione. Le forme chiuse delle sezioni~\ref{sec:addback} e~\ref{sec:med} sono state
+verificate numericamente contro quadrature dirette (errori relativi $\lesssim 10^{-11}$).
+
+\tableofcontents
+
+%=====================================================================
+\section{Convenzioni}
+%=====================================================================
+
+Unità $\hbar=1$, massa $m=1$ e dispersione $\varepsilon_k=k^2$ (nelle cube \texttt{mass}$\,=1$,
+\texttt{eps0}$\,=1$). Potenziali chimici $\mu_\up=1+P$, $\mu_\dn=1-P$, momenti di Fermi
+$k_{F\sigma}=\sqrt{\mu_\sigma}$, $\xi_{k\sigma}=k^2-\mu_\sigma$.
+Lo spin $\up$ (maggioritario) porta il momento d'integrazione $p$; il partner $\dn$ ha momento
+$k_-=|\mathbf p-\mathbf Q|$ (instradamento \texttt{difference}).
+
+\paragraph{Linea fermionica.} La funzione di Green ritardata delle cube è
+\begin{equation}
+G_\sigma(k,\omega)=\frac{1}{\omega-\xi_{k\sigma}-\big[\Sigma_\sigma(k,\omega)-\sigma_{0\sigma}\big]},
+\qquad \sigma_{0\sigma}=\Rea\Sigma_\sigma(k_{F\sigma},0),
+\label{eq:G}
+\end{equation}
+cioè $\sigma_0$ fissa la superficie di Fermi a $k_{F\sigma}=\sqrt{\mu_\sigma}$. La funzione
+spettrale, ricostruita da $\Sigma$ con un allargamento $\eta=10^{-3}$, è
+(\texttt{adn\_phi.rebuild\_translated\_a\_rows}, \texttt{impi\_table.\_rebuild\_a\_bilinear})
+\begin{equation}
+A_\sigma(k,\omega)=-\frac1\pi\Ima G_\sigma
+=\frac1\pi\,\frac{\gamma}{\big(\omega-\xi_{k\sigma}-\Rea\Sigma_\sigma+\sigma_{0\sigma}\big)^2+\gamma^2},
+\qquad \gamma=|\Ima\Sigma_\sigma(k,\omega)|+\eta .
+\label{eq:Arebuild}
+\end{equation}
+Lorentziana normalizzata:
+\begin{equation}
+L(x;E,G)=\frac{G/\pi}{(x-E)^2+G^2},\qquad \int_{\mathbb R}L\,\dd x=1 .
+\end{equation}
+Temperatura nulla: $f(x)=\theta(-x)$.
+
+%=====================================================================
+\section{La bolla di coppia a $T=0$}
+%=====================================================================
+
+Con la rappresentazione spettrale delle due linee,
+\begin{equation}
+\Pi(Q,z)=\int\!\frac{\dd^2p}{(2\pi)^2}\int\!\dd\varepsilon\,\dd\varepsilon'\;
+A_\up(p,\varepsilon)\,A_\dn(k_-,\varepsilon')\,
+\frac{1-f(\varepsilon)-f(\varepsilon')}{z-\varepsilon-\varepsilon'} .
+\end{equation}
+Con $z=\Omega+i0^+$ e $\frac{1}{\Omega+i0^+-x}=\mathcal P\frac1{\Omega-x}-i\pi\delta(\Omega-x)$:
+\begin{equation}
+\Ima\Pi(Q,\Omega)=-\pi\int\!\frac{\dd^2p}{(2\pi)^2}\int\!\dd\varepsilon\;
+A_\up(p,\varepsilon)\,A_\dn(k_-,\Omega-\varepsilon)\,
+\big[1-f(\varepsilon)-f(\Omega-\varepsilon)\big].
+\end{equation}
+
+\paragraph{Finestra di Pauli.} A $T=0$, $N(\varepsilon)\equiv 1-\theta(-\varepsilon)-\theta(\varepsilon-\Omega)$ vale:
+\begin{itemize}
+\item $\Omega>0$: $N=0$ per $\varepsilon<0$; $N=1$ per $0<\varepsilon<\Omega$; $N=1-0-1=0$ per $\varepsilon>\Omega$;
+\item $\Omega<0$: $N=0$ per $\varepsilon<\Omega$; $N=1-1-1=-1$ per $\Omega<\varepsilon<0$; $N=0$ per $\varepsilon>0$.
+\end{itemize}
+In entrambi i casi $\int\dd\varepsilon\,N(\varepsilon)F(\varepsilon)=\int_0^\Omega\dd\varepsilon\,F(\varepsilon)$
+con l'integrale \emph{orientato}. Quindi
+\begin{equation}
+\boxed{\;\Ima\Pi(Q,\Omega)=-\pi\int\!\frac{\dd^2p}{(2\pi)^2}\int_0^\Omega\!\dd\varepsilon\;
+A_\up(p,\varepsilon)\,A_\dn(k_-,\Omega-\varepsilon)\;}
+\label{eq:impi}
+\end{equation}
+e $\Ima\Pi(Q,0)=0$ esattamente (finestra di larghezza nulla). Nel codice il nucleo è
+$f(\varepsilon)+f(\Omega-\varepsilon)-1=-N$ con prefattore $+\pi/(2\pi)^2$
+(\texttt{kramers\_kronig.thermal\_kernel\_zero\_temp}, \texttt{finalize\_impi\_scan}): stessa cosa.
+
+\paragraph{Controllo: vuoto.} Particelle libere senza mare, $A_\sigma=\delta(\omega-\varepsilon_k+\mu_\sigma)$.
+Con $\mathbf p=\mathbf Q/2+\mathbf r$, $p^2+|\mathbf Q-\mathbf p|^2=Q^2/2+2r^2$, e
+\begin{equation}
+\int\!\frac{\dd^2r}{(2\pi)^2}\,\delta(E-2r^2)=\frac{1}{2\pi}\int_0^\infty\! r\,\dd r\,\delta(E-2r^2)=\frac{1}{8\pi}
+\;\Rightarrow\;
+\Ima\Pi_{\rm vac}=-\frac18\quad\text{per }\Omega>\tfrac{Q^2}{2}-\mu_\up-\mu_\dn .
+\label{eq:vac18}
+\end{equation}
+
+%=====================================================================
+\section{Il modello di quasiparticella (linea di controllo)}
+\label{sec:qp}
+%=====================================================================
+
+\subsection{La lorentziana $L$}
+$L$ è solo un nome per la campana di Lorentz normalizzata:
+\begin{equation}
+L(x;E,G)=\frac1\pi\,\frac{G}{(x-E)^2+G^2}.
+\end{equation}
+È centrata in $E$, ha semi-larghezza a metà altezza $G$ e altezza $1/(\pi G)$, e la sua area è
+$\int_{\mathbb R}L\,\dd x=\frac1\pi\big[\arctan\frac{x-E}{G}\big]_{-\infty}^{\infty}=1$.
+Per $G\to0$ diventa $\delta(x-E)$.
+
+\subsection{Da dove viene: il picco di quasiparticella in $A$}
+Si scrive $\Sigma=\Sigma'+i\Sigma''$ con $\Sigma''\le0$ (ritardata). La~\eqref{eq:Arebuild} diventa
+\begin{equation}
+A(k,\omega)=\frac1\pi\,\frac{\gamma}{D(\omega)^2+\gamma^2},\qquad
+D(\omega)\equiv\omega-\xi_k-\Sigma'(k,\omega)+\sigma_0,\qquad \gamma\equiv|\Sigma''(k,\omega)|+\eta .
+\end{equation}
+$A$ ha un picco dove la parte reale del denominatore si annulla:
+\begin{equation}
+D(E_k)=0\iff E_k=\xi_k+\Sigma'(k,E_k)-\sigma_0\qquad\text{(equazione di Dyson per il polo)} .
+\end{equation}
+Vicino a $E_k$ si sviluppa al primo ordine,
+\begin{equation}
+D(\omega)\simeq D'(E_k)\,(\omega-E_k)=\big(1-\partial_\omega\Sigma'|_{E_k}\big)(\omega-E_k)\equiv\frac{\omega-E_k}{Z_k},
+\qquad Z_k=\frac1{1-\partial_\omega\Sigma'|_{E_k}},
+\end{equation}
+e si tiene $\gamma\simeq\gamma(E_k)$. Allora
+\begin{equation}
+A(k,\omega)\simeq\frac1\pi\,\frac{\gamma}{(\omega-E_k)^2/Z_k^2+\gamma^2}
+=Z_k\cdot\frac1\pi\,\frac{Z_k\gamma}{(\omega-E_k)^2+(Z_k\gamma)^2},
+\end{equation}
+cioè
+\begin{equation}
+\boxed{\;A(k,\omega)\simeq Z_k\,L\big(\omega;E_k,\Gamma_k\big),\qquad \Gamma_k=Z_k\big(|\Sigma''(k,E_k)|+\eta\big)\;}
+\end{equation}
+Il picco di quasiparticella è quindi una lorentziana con:
+\begin{itemize}
+\item \textbf{centro} $E_k$: la dispersione vestita;
+\item \textbf{peso} $Z_k$: l'area del picco, $\int Z_kL\,\dd\omega=Z_k$; il resto $1-Z_k$ del peso spettrale sta
+nel fondo incoerente (satellite molecolare, continuo), cioè in $A-Z_kL$;
+\item \textbf{larghezza} $\Gamma_k$: anche dove $\Sigma''\to0$ (a $k_F$, $\omega=0$) resta $\Gamma_k\ge Z_k\eta$.
+\end{itemize}
+L'approssimazione vale finché $\Sigma'$ e $\Sigma''$ variano poco su una larghezza $\Gamma_k$ attorno a $E_k$.
+
+\paragraph{Numeri tipici} (P0p90\_L6c, it3):
+\begin{center}
+\begin{tabular}{lllll}
+\toprule
+ & $k$ & $E_k$ & $Z_k$ & $\Gamma_k$ \\
+\midrule
+minoritario & $0.319\simeq k_{F\dn}$ & $+2.5\cdot10^{-4}$ & $0.037$ & $3.9\cdot10^{-5}$ \\
+ & $0.488$ & $+0.018$ & $0.035$ & $1.6\cdot10^{-3}$ \\
+maggioritario & $1.379\simeq k_{F\up}$ & $+6.8\cdot10^{-4}$ & $0.53$ & $5.5\cdot10^{-4}$ \\
+ & $1.345$ & $-0.058$ & $0.71$ & $1.8\cdot10^{-2}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+A $k_{F\dn}$ il minoritario ha solo il $3.7\%$ del peso nel picco, largo $\Gamma=Z\eta\approx4\cdot10^{-5}$
+e alto $Z/(\pi\Gamma)\approx3\cdot10^2$: molto più stretto di qualunque griglia ($\varepsilon$ a passo
+$2.5\cdot10^{-4}$). Per questo il picco si tratta a parte (sez.~\ref{sec:split}).
+
+\subsection{Estrazione nel codice}
+(\texttt{qp\_dyson.extract\_qp\_dyson}, \texttt{qp\_cube.qp\_model\_from\_cube})
+\begin{itemize}
+\item $E_k$: zeri di $D(\omega)$ sui nodi della riga, per interpolazione lineare fra nodi di segno opposto.
+\item $Z_k=\min(1,1/(1-\partial_\omega\Sigma'))$, con la derivata da un fit lineare su
+$|\omega-E_k|\le\max(0.05,4\Delta\omega)$; le radici con $1-\partial_\omega\Sigma'\le0$ (residuo negativo)
+sono scartate.
+\item $\Gamma_k=Z_k(|\Sigma''(k,E_k)|+\eta)$.
+\item Fra più radici (\texttt{-{}-qp-branch-track}): nella riga più vicina a $k_F$ quella più vicina a $0$,
+poi in ogni riga quella più vicina a $E_{\rm prec}+(\xi_k-\xi_{\rm prec})$.
+\item Le righe valide sono raccordate su una griglia fitta; ai bordi $Z$ decade come $e^{-|k-k_{\rm bordo}|/0.3}$.
+\item \texttt{QP\_CONTROL\_RMAX}$=R=1$ spegne il modello dove il ``polo'' è più largo della sua distanza
+dal livello di Fermi (non è un polo):
+\begin{equation}
+r=\frac{\Gamma}{\max(|E|,0.05)},\qquad x=\mathrm{clip}\Big(\frac{r-R/2}{R/2},0,1\Big),\qquad Z\to Z\big[1-x^2(3-2x)\big].
+\end{equation}
+\end{itemize}
+
+\subsection{Linea di controllo e pavimento}
+\begin{equation}
+A^0_\sigma(k,\omega)=Z_\sigma(k)\,L\big(\omega;E_\sigma(k),\tilde\Gamma_\sigma(k)\big),\qquad
+\tilde\Gamma=\max(\Gamma,\gamma_{\min}),\quad \gamma_{\min}=10^{-3},
+\label{eq:A0}
+\end{equation}
+con $Z,\Gamma$ interpolati linearmente in $k$ ed $E(k)=k^2+\mathcal I[E-k^2](k)$
+(\texttt{QP\_E\_INTERP\_K2}). \emph{Lo stesso} modello $(E,Z,\tilde\Gamma)$ entra nel residuo
+(sez.~\ref{sec:res}) e nell'add-back (sez.~\ref{sec:addback}), quindi la decomposizione è esatta.
+
+\paragraph{Nota sul pavimento.} Così com'è in produzione (pavimento $\gamma_{\min}=10^{-3}$ e $Z$ da un fit), il
+controllo \emph{non} cancella il picco di quasiparticella di $A$: la decomposizione resta esatta, ma il picco
+stretto finisce nel residuo su griglia. Diagnosi, cure e nuova configurazione (opzionali, spente di default) sono
+nella sez.~\ref{sec:floor}.
+
+%=====================================================================
+\section{Sottrazione e add-back nella bolla}
+\label{sec:split}
+%=====================================================================
+
+(\texttt{pairbuild.main}: \texttt{formula=Grid[A*A-A0*A0] + SemiAnalytic[A0*A0]})
+
+Identità algebrica, esatta per qualsiasi $A^0$:
+\begin{equation}
+A_\up A_\dn=\underbrace{\big(A_\up A_\dn-A^0_\up A^0_\dn\big)}_{\text{residuo, su griglia}}
++\underbrace{A^0_\up A^0_\dn}_{\text{add-back, forma chiusa}}
+\;\Rightarrow\;
+\Ima\Pi=\Ima\Pi_{\rm res}+\Ima\Pi_{\rm QPQP}.
+\label{eq:split}
+\end{equation}
+Vicino ai poli QP, se $\tilde\Gamma=\Gamma$, $A\simeq A^0$: il prodotto di due lorentziane strette (larghezze fino a
+$\sim10^{-5}$ per il minoritario a $k_F$) si cancella nel residuo, che resta liscio e si integra su
+griglia (col pavimento questo vale solo dove $\Gamma\ge\gamma_{\min}$, vedi la nota in sez.~\ref{sec:qp}); la parte a rasoio si integra in $\varepsilon$ esattamente.
+Le due parti usano lo stesso dominio, $|\mathbf p|\le\Lambda$ ($\Lambda=6$) per il maggioritario
+e il partner ovunque sia coperto dalla griglia $k$ della cube.
+
+%---------------------------------------------------------------------
+\subsection{Il residuo su griglia}
+\label{sec:res}
+%---------------------------------------------------------------------
+
+(\texttt{impi\_table.\_compute\_inline\_control\_scan\_union},\\ \texttt{adn\_phi.precompute\_kjac\_integrated\_slice})
+
+\begin{equation}
+\Ima\Pi_{\rm res}(Q,\Omega)=-\frac{\pi}{(2\pi)^2}\int_0^\Lambda\!p\,\dd p\int_0^\Omega\!\dd\varepsilon\;
+\Big[A_\up(p,\varepsilon)\,\bar A_\dn(p,\Omega-\varepsilon)-A^0_\up(p,\varepsilon)\,\bar A^0_\dn(p,\Omega-\varepsilon)\Big],
+\label{eq:res}
+\end{equation}
+\begin{equation}
+\bar A(p,\nu)\equiv\int_0^{2\pi}\!\dd\phi\;A\big(k_-(\phi),\nu\big)=2\int_0^\pi\!\dd\phi\;A\big(k_-(\phi),\nu\big),
+\qquad k_-^2=p^2+Q^2-2pQ\cos\phi .
+\label{eq:parity}
+\end{equation}
+
+\paragraph{Parità.} L'integrando dipende dall'angolo solo tramite $\cos\phi$ (spettri isotropi), quindi
+$F(\phi)=F(2\pi-\phi)$: si integra su $[0,\pi]$ e si moltiplica per 2 (i pesi dei pannelli includono
+il fattore 2, \texttt{adn\_phi.\_add\_gauss\_legendre\_panel} ecc.).
+
+\paragraph{Quadratura in $\phi$ (\texttt{phipanel}).} Per ogni $p$, se un momento di Fermi
+$k_F$ cade nell'arco $[|p-Q|,p+Q]$ (con margine $m=0.05$), gli angoli dove $k_-=k_F\mp m$,
+\begin{equation}
+\cos\phi=\frac{p^2+Q^2-k^2}{2pQ},
+\end{equation}
+delimitano un pannello locale (trapezi, 21 nodi); il resto di $[0,\pi]$ va in pannelli di
+Gauss--Legendre (10 nodi). Se nessuna $k_F$ è raggiungibile, Gauss--Chebyshev su tutto $[0,\pi]$,
+perché $\dd k_-/\dd\phi=0$ ai bordi $\phi=0,\pi$:
+\begin{equation}
+\int_0^\pi\!\dd\phi\,F(\phi)=\int_{-1}^{1}\!\frac{\dd u}{\sqrt{1-u^2}}\,F(\arccos u)
+\simeq\frac{\pi}{n}\sum_{j=1}^n F(\arccos u_j),\qquad u_j=\cos\frac{(2j-1)\pi}{2n}.
+\end{equation}
+
+\paragraph{Linee al momento esatto del partner.} $k_-(\phi)$ cade fra due righe $k_i<k_-<k_{i+1}$ della
+cube.
+\begin{itemize}
+\item Linea piena: si interpolano linearmente $\Rea\Sigma$ e $\Ima\Sigma$ (in $k$ e in $\omega$) e si
+ricostruisce $A$ con la~\eqref{eq:Arebuild} \emph{a} $k_-$ (non si interpola $A$, che fra due righe
+sarebbe un doppio picco).
+\item Linea di controllo: la lorentziana~\eqref{eq:A0} valutata esattamente a $k_-$.
+\end{itemize}
+
+\paragraph{Quadratura in $\varepsilon$.} Nodi:
+\begin{equation}
+\{\varepsilon_j\}\ \cup\ \{\Omega+\varepsilon_j:\ |\varepsilon_j|\le 0.12\}\ \cup\ \{\Omega\},
+\end{equation}
+cioè il reticolo (passo fine $2.5\cdot10^{-4}$, 399 nodi in $|\varepsilon|\le0.12$, esteso in
+$[-24,160]$) più lo stesso nucleo traslato su $\varepsilon=\Omega$ (\texttt{PROD\_UNION}), dove sta
+il rasoio della linea $\dn$ ($\Omega-\varepsilon\approx0$). Si tengono i nodi in $[0,\Omega]$ più un
+vicino per lato (\texttt{-{}-eps-window-only}); i valori agli estremi $0$ e $\Omega$ si ottengono per
+interpolazione lineare (\texttt{\_insert\_axis\_anchors\_rows}) e
+\begin{equation}
+\int_0^\Omega F\,\dd\varepsilon\simeq\sum_{\text{segmenti in }[0,\Omega]}\tfrac12(F_j+F_{j+1})(\varepsilon_{j+1}-\varepsilon_j).
+\end{equation}
+
+\paragraph{Quadratura in $p$.} Trapezi su 91 nodi lineari in $[0,\Lambda]$ più finestre a
+$k_{F\up}$ e $k_{F\dn}$: $k_F\pm d_i$ con $d_i$ geometrici da $10^{-4}$ a $0.08$, 16 per lato
+(\texttt{-{}-p-feature-mode kf\_only}, \texttt{IMPI\_P\_GRADED\_MIN}$=10^{-4}$).
+
+%---------------------------------------------------------------------
+\subsection{L'add-back in forma chiusa}
+\label{sec:addback}
+%---------------------------------------------------------------------
+
+(\texttt{analytic\_bubble.\_coherent\_impi\_from\_geometry}, \texttt{coherent\_impi\_phipanel})
+
+Con $A^0=Z\,L$, a un nodo fissato $(p,\phi)$:
+\begin{align}
+&E_1,Z_1,G_1=\text{modello }\up\text{ a }p, \qquad E_2,Z_2,G_2=\text{modello }\dn\text{ a }k_-\quad(G_i\equiv\tilde\Gamma),\\
+&\Ima\Pi_{\rm QPQP}(Q,\Omega)=-\pi\int\!\frac{\dd^2p}{(2\pi)^2}\,Z_1Z_2\;I(\Omega),\qquad
+I(\Omega)\equiv\int_0^\Omega\!\dd\varepsilon\;L(\varepsilon;E_1,G_1)\,L(\Omega-\varepsilon;E_2,G_2).
+\label{eq:Idef}
+\end{align}
+$E,Z,G$ non dipendono da $\varepsilon$: l'unica dipendenza da $\varepsilon$ è una funzione razionale.
+
+\paragraph{Passo 1 — stessa variabile.} $(\Omega-\varepsilon-E_2)^2+G_2^2=(\varepsilon-b)^2+G_2^2$ con
+$b\equiv\Omega-E_2$, quindi $L(\Omega-\varepsilon;E_2,G_2)=L(\varepsilon;b,G_2)$.
+
+\paragraph{Passo 2 — fattorizzazione.} $(x-E)^2+G^2=(x-E-iG)(x-E+iG)$, quindi
+\begin{equation}
+L_1L_2=\frac{G_1G_2}{\pi^2}\prod_{j=1}^4\frac1{\varepsilon-z_j},\qquad
+z_{1,2}=E_1\pm iG_1,\quad z_{3,4}=b\pm iG_2 .
+\end{equation}
+
+\paragraph{Passo 3 — fratti semplici.} Per poli distinti
+\begin{equation}
+\prod_{j=1}^4\frac1{\varepsilon-z_j}=\sum_{k=1}^4\frac{r_k}{\varepsilon-z_k},\qquad
+r_k=\prod_{j\ne k}\frac1{z_k-z_j},\qquad \sum_k r_k=0
+\end{equation}
+(la somma dei residui è nulla perché il denominatore va come $\varepsilon^4$). Con il
+\emph{disaccordo} dalla soglia a due particelle $\Delta\equiv\Omega-E_1-E_2=b-E_1$:
+\begin{align}
+z_1-z_2&=2iG_1, & (z_1-z_3)(z_1-z_4)&=(z_1-b)^2+G_2^2=(iG_1-\Delta)^2+G_2^2,\\
+z_3-z_4&=2iG_2, & (z_3-z_1)(z_3-z_2)&=(z_3-E_1)^2+G_1^2=(\Delta+iG_2)^2+G_1^2,
+\end{align}
+\begin{equation}
+r_1=\frac{1}{2iG_1\big[(iG_1-\Delta)^2+G_2^2\big]},\quad r_2=r_1^*,\qquad
+r_3=\frac{1}{2iG_2\big[(\Delta+iG_2)^2+G_1^2\big]},\quad r_4=r_3^* .
+\end{equation}
+($r_2=r_1^*$ perché $z_2=z_1^*$, $z_4=z_3^*$ e $\overline{z_2-z_3}=z_1-z_4$, ecc.)
+
+\paragraph{Passo 4 — ogni termine è un logaritmo.}
+\begin{equation}
+\int_0^\Omega\frac{\dd\varepsilon}{\varepsilon-z_k}=\Log(\Omega-z_k)-\Log(-z_k)\equiv\ell_k .
+\end{equation}
+Il ramo principale va bene: per $\varepsilon$ reale $\Ima(\varepsilon-z_k)=-\Ima z_k\neq0$ è costante,
+quindi il segmento resta in un semipiano aperto dove $\Log$ è analitico e vale il teorema
+fondamentale del calcolo.
+
+\paragraph{Risultato.}
+\begin{equation}
+\boxed{\;I(\Omega)=\frac{G_1G_2}{\pi^2}\sum_{k=1}^4 r_k\,\ell_k
+=\frac{2G_1G_2}{\pi^2}\,\Rea\big(r_1\ell_1+r_3\ell_3\big)\;}
+\label{eq:Iclosed}
+\end{equation}
+($\ell_2=\ell_1^*$, $\ell_4=\ell_3^*$, quindi $I$ è reale; il codice prende la parte reale per
+togliere l'arrotondamento). In forma reale, usando
+$\arg(x-iG)=\arctan(x/G)-\pi/2$ per $G>0$:
+\begin{align}
+\ell_1&=\frac12\ln\frac{(\Omega-E_1)^2+G_1^2}{E_1^2+G_1^2}
++i\Big[\arctan\frac{\Omega-E_1}{G_1}+\arctan\frac{E_1}{G_1}\Big],\\
+\ell_3&=\frac12\ln\frac{E_2^2+G_2^2}{(\Omega-E_2)^2+G_2^2}
++i\Big[\arctan\frac{E_2}{G_2}+\arctan\frac{\Omega-E_2}{G_2}\Big]
+\end{align}
+(per $\ell_3$: $\Omega-z_3=E_2-iG_2$ e $-z_3=-(\Omega-E_2)-iG_2$). Le parentesi angolari sono
+$\pi$ volte la frazione di ciascun picco nella finestra di Pauli:
+\begin{equation}
+\int_0^\Omega L(\varepsilon;E,G)\,\dd\varepsilon=\frac1\pi\Big[\arctan\frac{\Omega-E}{G}+\arctan\frac{E}{G}\Big];
+\end{equation}
+i logaritmi sono le code.
+
+Nel codice: \texttt{J}$\,=\Rea\sum_kr_k\ell_k$, \texttt{fac}$\,=G_1G_2J/\pi=\pi I$, e
+\begin{equation}
+\Ima\Pi_{\rm QPQP}=-\int_0^{\Lambda}\!\frac{p\,\dd p}{(2\pi)^2}\,Z_1(p)\sum_{\phi}w_\phi\,Z_2(k_-)\;\pi I .
+\end{equation}
+
+\paragraph{Controlli.}
+\begin{enumerate}
+\item $\Omega\to0$: $\ell_k\to0$, quindi $I\to0$ e $\Ima\Pi(Q,0)=0$.
+\item $G_1\to0$: la parentesi di $\ell_1$ tende a $\pi\,\sgn(\Omega)\,\theta(E_1\in\text{finestra})$ e
+$I\to\sgn(\Omega)\,\theta(E_1\in\text{finestra})\,L(\Omega-E_1;E_2,G_2)$: il limite $\delta$
+(finestra $=[\min(0,\Omega),\max(0,\Omega)]$; il segno è l'orientazione di $\int_0^\Omega$).
+\item Finestra $\to\mathbb R$: per $X\to\infty$, $\Log(X-z)-\Log(-X-z)\to i\pi\,\sgn\Ima z$
+(i $\ln X$ si cancellano perché $\sum_kr_k=0$), quindi
+\begin{equation}
+\int_{\mathbb R}L_1L_2\,\dd\varepsilon=-\frac{2G_1G_2}{\pi}\Ima(r_1+r_3)
+=\frac1\pi\,\frac{G_1+G_2}{\Delta^2+(G_1+G_2)^2},
+\end{equation}
+la convoluzione nota: lorentziana di larghezza $G_1+G_2$ centrata in $E_1+E_2$.
+\end{enumerate}
+Verifica numerica: la~\eqref{eq:Iclosed} coincide con la quadratura adattiva entro
+$6\cdot10^{-12}$ (relativo, 300 casi casuali) e il limite 3 entro $10^{-15}$.
+
+\paragraph{Poli coincidenti.} Se $z_3\to z_1$ ($\Delta=0$, $G_1=G_2=\gamma$) i residui divergono e
+si cancellano. Il limite esatto, con $c=E_1$, $u=\varepsilon-c$:
+\begin{align}
+&L^2=\frac{\gamma^2}{\pi^2(u^2+\gamma^2)^2},\qquad
+\int\frac{\dd u}{(u^2+\gamma^2)^2}=\frac1{2\gamma^2}\Big[\frac{u}{u^2+\gamma^2}+\frac1\gamma\arctan\frac u\gamma\Big],\\
+&\Rightarrow\quad
+\pi I=\frac1{2\pi}\Big[\frac{u}{u^2+\gamma^2}+\frac1\gamma\arctan\frac u\gamma\Big]_{u=-c}^{\Omega-c}
+\end{align}
+(\texttt{\_equal\_lorentzian\_bubble\_factor}). In produzione si usa solo quando i poli coincidono
+in aritmetica di macchina ($|z_1-z_{3,4}|\le64\,\epsilon_{\rm mach}\max(1,|z|)$); altrimenti
+$G_2\to G_2(1+10^{-6})$ evita la degenerazione esatta.
+
+\paragraph{Ripiego stabile.} Per le rare celle con risultato non finito si mappa la lorentziana più
+stretta, $\varepsilon=E_1+G_1\tan t$: allora $L_1\,\dd\varepsilon=\dd t/\pi$ e
+\begin{equation}
+\pi I=\int_{t_0}^{t_1}\!\dd t\;L\big(\Omega-E_1-G_1\tan t;E_2,G_2\big),\quad
+t_0=\arctan\frac{-E_1}{G_1},\ t_1=\arctan\frac{\Omega-E_1}{G_1},
+\end{equation}
+integrale liscio (quadratura adattiva con punto di rottura sul picco di $L_2$).
+
+\paragraph{Quadratura in $p$ e $\phi$ dell'add-back.} Trapezi su 192 nodi uniformi in $[0,\Lambda]$
+più grappoli a $k_F\pm d_i$ ($d_i$ geometrici da $10^{-4}$ a $0.25$, 40 per lato, attorno agli zeri di
+$E_\up$ ed $E_\dn$ del modello). In $\phi$ i pannelli della sez.~\ref{sec:res}: 12 pannelli regolari,
+finestra a $k_F$ larga $0.08$ con nodi graduati geometricamente nel momento del partner
+(da $10^{-4}$, 13 per lato).
+
+%=====================================================================
+\section{Da $\Ima\Pi$ a $\Gamma^{-1}$: sottrazione del riferimento e add-back}
+%=====================================================================
+
+(\texttt{pair\_gamma.main}, modo \texttt{proxy\_residual}; \texttt{kramers\_kronig})
+
+La bolla numerica dà solo $\Ima\Pi$; la parte reale viene dalla Kramers--Kronig. Per avere una
+funzione che decade, si sottrae un riferimento analitico (T-matrice libera), si trasforma il resto
+e si riaggiunge il riferimento esatto.
+
+%---------------------------------------------------------------------
+\subsection{Vuoto}
+%---------------------------------------------------------------------
+Con $z'=z+\mu_\up+\mu_\dn-Q^2/2$ e taglio $\Lambda_r$ sul momento relativo:
+\begin{equation}
+\Pi_{\rm vac}=\int_{r<\Lambda_r}\!\frac{\dd^2r}{(2\pi)^2}\frac1{z'-2r^2}
+=\frac1{2\pi}\int_0^{\Lambda_r}\!\frac{r\,\dd r}{z'-2r^2}
+=-\frac1{8\pi}\ln\frac{2\Lambda_r^2-z'}{-z'} .
+\end{equation}
+Con $g^{-1}=-\frac1{8\pi}\ln(2\Lambda_r^2/\varepsilon_0)$ e $\Lambda_r\to\infty$:
+\begin{equation}
+\Gamma_0^{-1}(Q,z)=g^{-1}-\Pi_{\rm vac}=-\frac1{8\pi}\Log\frac{Q^2/2-\mu_\up-\mu_\dn-z}{\varepsilon_0},
+\qquad z=\Omega+i\eta_\gamma,\ \eta_\gamma=0.002
+\label{eq:G0}
+\end{equation}
+(\texttt{g0\_inverse}). Lo stato legato a $Q=0$ in vuoto sta a $z'=-\varepsilon_0$. Sopra soglia
+$\Ima\Gamma_0^{-1}=-\frac1{8\pi}(-\pi)=+\frac18$, coerente con la~\eqref{eq:vac18}.
+Il codice definisce inoltre $g_\Lambda^{-1}=-\frac1{8\pi}\ln\frac{\Lambda^2+\varepsilon_0}{\varepsilon_0}$
+e $\Pi_{{\rm vac},\Lambda}\equiv g_\Lambda^{-1}-\Gamma_0^{-1}$: si cancella (sez.~\ref{sec:decomp}).
+
+%---------------------------------------------------------------------
+\subsection{Mezzo libero}
+\label{sec:med}
+%---------------------------------------------------------------------
+Con $w\equiv z+\mu_\up+\mu_\dn$:
+\begin{equation}
+\Pi_{\rm med}(Q,z)=-\int\!\frac{\dd^2k}{(2\pi)^2}\,
+\frac{\theta(\mu_\up-k^2)+\theta(\mu_\dn-|\mathbf Q-\mathbf k|^2)}{w-k^2-|\mathbf Q-\mathbf k|^2}
+\equiv I_{F\up}+I_{F\dn}.
+\end{equation}
+Nel termine $\dn$ si cambia variabile $\mathbf k\to\mathbf Q-\mathbf k$: stessa forma con $\mu_\dn$.
+Per un mare $\sigma$:
+\begin{equation}
+I_{F\sigma}=-\frac{J(\mu_\sigma)}{(2\pi)^2},\qquad
+J(\mu)=\int_{k<\sqrt\mu}\!\frac{k\,\dd k\,\dd\phi}{a+b\cos\phi},\quad a=w-Q^2-2k^2,\ b=2kQ .
+\end{equation}
+\paragraph{Angolo.} Per $\Ima w>0$, $\int_0^{2\pi}\frac{\dd\phi}{a+b\cos\phi}=\frac{2\pi}{\sqrt{a-b}\,\sqrt{a+b}}$
+(radici principali; equivale a $\sgn(\Rea a)\sqrt{a^2-b^2}$, il ramo che tende ad $a$ per $b\to0$).
+\paragraph{Raggio.} Con $s=k^2$ ($k\,\dd k=\dd s/2$):
+\begin{equation}
+a^2-b^2=(w-Q^2-2s)^2-4sQ^2=4s^2-4ws+(w-Q^2)^2\equiv R(s),\qquad
+J=\pi\int_0^\mu\frac{\dd s}{\sqrt{R(s)}} .
+\end{equation}
+Primitiva: $\frac{\dd}{\dd s}\Log\big(\sqrt R+2s-w\big)=\frac{(4s-2w)/\sqrt R+2}{\sqrt R+2s-w}=\frac{2}{\sqrt R}$, quindi
+\begin{equation}
+J=\frac\pi2\Big[\Log\big(\sqrt{R(\mu)}+2\mu-w\big)-\Log\big(\sqrt{R(0)}-w\big)\Big],\qquad \sqrt{R(0)}=a(0)=w-Q^2 .
+\end{equation}
+Con $z_\sigma\equiv a(\mu_\sigma)=z+\mu_{\bar\sigma}-\mu_\sigma-Q^2$ si ha $2\mu_\sigma-w=-(z_\sigma+Q^2)$ e
+$\sqrt{R(\mu_\sigma)}=s_\sigma\sqrt{z_\sigma^2-4\mu_\sigma Q^2}$, $s_\sigma=\sgn\Rea z_\sigma$. Dunque
+\begin{equation}
+\boxed{\;I_{F\sigma}(Q,z)=-\frac1{8\pi}\Log\frac{z_\sigma+Q^2-s_\sigma\sqrt{z_\sigma^2-4\mu_\sigma Q^2}}{Q^2}\;}
+\qquad (\mu_\sigma>0;\ I_{F\sigma}=0\text{ se }\mu_\sigma<0).
+\label{eq:IF}
+\end{equation}
+Controllo $Q\to0$: $s\sqrt{z^2-4\mu Q^2}\simeq z-2\mu Q^2/z$, quindi $I_{F\sigma}\to-\frac1{8\pi}\Log(1+2\mu_\sigma/z_\sigma)$,
+che è il conto diretto $\frac1{8\pi}\Log\frac{w-2\mu_\sigma}{w}$.
+Il codice (\texttt{proxy.Gamma}) usa la forma equivalente
+$I_{F\sigma}=\frac1{8\pi}\big[\Log\mathcal A_\sigma-\Log(\tfrac{Q^2}2-w)-i\pi\,\sgn\Ima z\big]$,
+$\mathcal A_\sigma=\frac{z_\sigma}2+\frac{Q^2}2+s_\sigma\sqrt{z_\sigma^2/4-\mu_\sigma Q^2}$
+(identità $\mathcal A_\sigma\mathcal A'_\sigma=-\frac{Q^2}2(\frac{Q^2}2-w)$ con $\mathcal A'$ col segno opposto
+della radice). Verifica numerica: la~\eqref{eq:IF} coincide col codice entro $7\cdot10^{-12}$, e il codice
+con l'integrale 2D diretto a 5 cifre. Riferimento: $\Gamma_{\rm ref}^{-1}=\Gamma_0^{-1}-\Pi_{\rm med}$.
+
+%---------------------------------------------------------------------
+\subsection{Decomposizione}
+\label{sec:decomp}
+%---------------------------------------------------------------------
+\begin{align}
+\Pi_{\rm ref}&\equiv\Pi_{{\rm vac},\Lambda}+\Pi_{\rm med},\qquad
+\Delta\Pi\equiv\Pi_{\rm num}-\Pi_{\rm ref},\\
+\Gamma^{-1}&=g_\Lambda^{-1}-\Pi_{\rm num}=g_\Lambda^{-1}-\Pi_{{\rm vac},\Lambda}-\Pi_{\rm med}-\Delta\Pi
+=\boxed{\;\Gamma_0^{-1}-\Pi_{\rm med}-\Delta\Pi=\Gamma_{\rm ref}^{-1}-\Delta\Pi\;}
+\end{align}
+La costante $g_\Lambda$ sparisce. Anche $\Ima\Pi_{\rm ref}=-\Ima\Gamma_0^{-1}+\Ima\Pi_{\rm med}$ non dipende
+da $\Lambda$ ($g_\Lambda$ è reale). Il residuo è
+\begin{equation}
+\Ima\Delta\Pi=\Ima\Pi_{\rm num}+\Ima\Pi_{\rm comp}-\Ima\Pi_{\rm ref}
+\label{eq:dpi}
+\end{equation}
+($\Pi_{\rm comp}$: complemento $|\mathbf p|>\Lambda$, sez.~\ref{sec:comp}). $\Delta\Pi$ è analitica
+nel semipiano superiore e $\Ima\Delta\Pi\to0$ a grandi $|\Omega|$: sopra soglia
+$\Ima\Pi_{\rm num}+\Ima\Pi_{\rm comp}\to-\frac18$ e $\Ima\Pi_{\rm ref}\to-\frac18$. Quindi
+$\Rea\Delta\Pi=\mathrm{KK}[\Ima\Delta\Pi]$ senza code.
+
+%---------------------------------------------------------------------
+\subsection{Complemento ultravioletto}
+\label{sec:comp}
+%---------------------------------------------------------------------
+(\texttt{uv\_complement\_im}) La bolla numerica taglia il maggioritario a $|\mathbf p|\le\Lambda$. Le
+coppie con $|\mathbf p|>\Lambda$ si prendono libere a $\mu'_\sigma=\mu_\sigma+\sigma_{0\sigma}$:
+a grandi $k$ la~\eqref{eq:G} con $\Sigma\to0$ è una particella libera a potenziale $\mu+\sigma_0$.
+Non c'è blocco di Pauli: il maggioritario fuori dal disco sta sopra $k_{F\up}$ e il minoritario ha
+$\mu'_\dn<0$ ad alta $P$. Con $\mathbf p=\mathbf Q/2+\mathbf r$, l'energia di coppia è
+\begin{equation}
+p^2+|\mathbf Q-\mathbf p|^2-\mu'_\up-\mu'_\dn=\Omega
+\iff 2r^2=\Omega+\mu'_\up+\mu'_\dn-\tfrac{Q^2}{2}\equiv 2r_0^2 ,
+\end{equation}
+un cerchio di raggio $r_0$ centrato in $\mathbf Q/2$. Il punto di angolo $t$ ha
+$|\mathbf p|^2=\frac{Q^2}4+r_0^2+Qr_0\cos t$, fuori dal disco per $\cos t>c$:
+\begin{equation}
+c=\frac{\Lambda^2-Q^2/4-r_0^2}{Qr_0},\qquad
+\Ima\Pi_{\rm comp}=-\pi\cdot\frac{1}{(2\pi)^2}\cdot\frac14\cdot2\arccos c
+=-\frac18\,\frac{\arccos\big(\mathrm{clip}(c,-1,1)\big)}{\pi}
+\end{equation}
+(a $Q=0$: $-\frac18\theta(r_0>\Lambda)$; usa $\int r\,\dd r\,\delta(E-2r^2)=1/4$).
+
+%---------------------------------------------------------------------
+\subsection{Kramers--Kronig lineare a tratti}
+%---------------------------------------------------------------------
+(\texttt{kk\_re\_pv\_linear}, \texttt{kk\_pv\_linear\_at})
+$\Rea F(\omega)=\frac1\pi\mathcal P\!\int\frac{\Ima F(x)}{x-\omega}\dd x$ con $\Ima F$ lineare a tratti
+sui nodi $x_j$, $f(x)=m_jx+c_j$ in $[x_j,x_{j+1}]$:
+\begin{equation}
+\int_{x_j}^{x_{j+1}}\frac{m_jx+c_j}{x-\omega}\,\dd x=m_j(x_{j+1}-x_j)+(m_j\omega+c_j)\ln\Big|\frac{x_{j+1}-\omega}{x_j-\omega}\Big| .
+\end{equation}
+In un nodo $\omega=x_i$ i due segmenti adiacenti divergono come $\pm f_i\ln|x-x_i|$ e la parte
+principale li combina:
+\begin{equation}
+\mathcal P\!\!\int_{x_{i-1}}^{x_{i+1}}\!\frac{f}{x-x_i}\dd x=m_{i-1}(x_i-x_{i-1})+m_i(x_{i+1}-x_i)+f_i\ln\frac{x_{i+1}-x_i}{x_i-x_{i-1}} .
+\end{equation}
+In un punto $t$ qualsiasi si sottrae $f(t)$: con $g=f-f(t)$, lineare su ogni cella e nulla in $t$,
+\begin{equation}
+\mathcal P\!\!\int_{x_0}^{x_N}\!\frac{f}{x-t}\dd x=\sum_{\rm celle}\big[(g_a-s\,a)\ln|b/a|+s(b-a)\big]
++f(t)\ln\frac{x_N-t}{t-x_0},
+\end{equation}
+con $a=x_j-t$, $b=x_{j+1}-t$, $s=(g_b-g_a)/(x_{j+1}-x_j)$
+(nella cella che contiene $t$, $g_a-sa=g(t)=0$ e resta $s(b-a)$).
+
+%---------------------------------------------------------------------
+\subsection{Taper del residuo}
+%---------------------------------------------------------------------
+(\texttt{build\_residual\_qkin\_taper}, \texttt{\_qcut\_end}, \texttt{kk\_on\_tapered\_residual\_native})
+La bolla numerica perde supporto ad alta $\Omega$ (taglio $\Lambda$ su una sola particella). Il residuo
+si pesa con
+\begin{equation}
+w(Q,\Omega)=\begin{cases}1&\Omega\le\Omega_e-W\\ \frac12\big[1+\cos\big(\pi\,\frac{\Omega-\Omega_e+W}{W}\big)\big]&\Omega_e-W<\Omega<\Omega_e\\ 0&\Omega\ge\Omega_e\end{cases}
+\end{equation}
+\begin{equation}
+\Omega_e(Q)=\max\Big(Q^2-\mu_\up-\mu_\dn+2\Lambda^2-5,\ (Q+k_{F\up})^2-\mu_\dn+\max(20,W)\Big),\qquad W=10,
+\end{equation}
+con $Q\to\max(Q,q_{FF})$ nel taper (\texttt{-{}-taper-qfreeze 1}). I due gomiti $\Omega_e-W$ e $\Omega_e$
+si aggiungono alla griglia nativa (con il residuo interpolato linearmente) prima della KK:
+\begin{equation}
+\Rea\Delta\Pi=\mathrm{KK}_{\rm lin}\big[w\,\Ima\Delta\Pi\big],\qquad
+\Ima\Delta\Pi_{\rm usata}=w\,\Ima\Delta\Pi .
+\end{equation}
+Dove $w<1$ il residuo è attenuato e dove $w=0$ è scartato: in quella zona $\Gamma\to\Gamma_{\rm ref}$.
+
+%---------------------------------------------------------------------
+\subsection{KK fine del riferimento}
+%---------------------------------------------------------------------
+(\texttt{reference\_kk\_fine\_correction})
+$\Ima\Pi_{\rm ref}$ ha bordi netti larghi $\sim\eta_\gamma$, che la griglia $\Omega$ non risolve:
+\begin{equation}
+\tfrac{Q^2}2-\mu_\up-\mu_\dn,\qquad (Q\mp k_{F\up})^2-\mu_\dn,\qquad (Q\mp k_{F\dn})^2-\mu_\up .
+\end{equation}
+Sulla griglia $x_f$ = nativa $\cup$ blocchi di passo $2.5\cdot10^{-4}$ entro $\pm0.1$ da ogni bordo, con
+$d=\mathcal I_n[w\Ima\Pi_{\rm ref}]-w\Ima\Pi_{\rm ref}^{\rm (an)}$ ($\mathcal I_n$ = interpolante lineare sui
+nodi nativi, $d=0$ sui nodi nativi), si aggiunge $\mathrm{KK}_{x_f}[d]$. Poiché la KK lineare di
+$\mathcal I_n[\cdot]$ su $x_f$ coincide con quella nativa,
+\begin{equation}
+\Rea\Delta\Pi=\mathrm{KK}_{\rm nat}\big[w(\Ima\Pi_{\rm num}+\Ima\Pi_{\rm comp})\big]-\mathrm{KK}_{x_f}\big[w\,\Ima\Pi_{\rm ref}^{\rm (an)}\big]:
+\end{equation}
+la parte di riferimento è trasformata sulla griglia fine.
+
+%---------------------------------------------------------------------
+\subsection{Righe di guardia UV}
+%---------------------------------------------------------------------
+Per $Q\ge2\Lambda$ (\texttt{-{}-uv-guard-lambda 2}) la parte numerica si butta e, con il complemento
+attivo, $\Ima\Delta\Pi=-\Ima D-\Ima\Pi_{\rm med}$, con $D=\Gamma_0^{-1}(\mu+\sigma_0)-\Gamma_0^{-1}(\mu)$.
+Dove $w=1$:
+\begin{equation}
+\Ima\Gamma^{-1}=\Ima\Gamma_0^{-1}(\mu)-\Ima\Pi_{\rm med}+\Ima D+\Ima\Pi_{\rm med}=\Ima\Gamma_0^{-1}(\mu+\sigma_0),
+\end{equation}
+e la KK (esatta per funzioni analitiche che decadono) dà lo stesso per la parte reale: il vuoto
+spostato puro. Queste righe non vengono integrate (\texttt{-{}-skip-guard-rows}).
+
+%---------------------------------------------------------------------
+\subsection{Clamp di segno (non analitico)}
+%---------------------------------------------------------------------
+Positività bosonica: $\sgn\Ima\Gamma^{-1}=\sgn\Omega$. Le celle col segno sbagliato vengono messe a
+zero (\texttt{-{}-im-inv-sign-guard on}; il grezzo resta in \texttt{ImInvGammaRaw}). Poi
+$\Gamma=1/\Gamma^{-1}$ e $A_{\rm pair}=-\frac1\pi\Ima\Gamma$.
+
+%=====================================================================
+\section{Criterio di Thouless e $g_c$}
+%=====================================================================
+$\varepsilon_0$ entra solo in $\Gamma_0^{-1}$, eq.~\eqref{eq:G0}: $\Pi_{\rm med}$ e $\Delta\Pi$ non ne
+dipendono e $g_\Lambda$ si è cancellata. Quindi
+\begin{equation}
+\Rea\Gamma^{-1}(Q,0;\varepsilon_0)=s(Q)+\frac1{8\pi}\ln\varepsilon_0,\qquad
+s\equiv\Rea\Gamma^{-1}(q_{FF},0)\big|_{\varepsilon_0=1}\ (\text{lo ``shift''}).
+\end{equation}
+Thouless, $\Rea\Gamma^{-1}(q_{FF},0)=0$, dà $\ln\varepsilon_{0c}=-8\pi s$. Con la convenzione
+$g=\frac12\ln(\varepsilon_0/2)$ (\texttt{proxy.py}):
+\begin{equation}
+\boxed{\;g_c=-4\pi s-\tfrac12\ln2\;}\qquad (1\,\delta=10^{-3}\text{ in }s\ \leftrightarrow\ 0.0126\text{ in }g).
+\end{equation}
+
+%=====================================================================
+\section{Il problema del pavimento: diagnosi e cure (ottobre 2026)}
+\label{sec:floor}
+%=====================================================================
+
+Tutti i numeri di questa sezione sono sullo stato finale di P0p90\_L6c (cube di it59, cioè l'ingresso della
+bolla di it60), righe $Q=0.996,\ q_{FF}=1.062,\ 1.116$; $1\,\delta=10^{-3}$ in $\Ima\Pi$.
+
+\subsection{Il sintomo}
+$\Ima\Gamma^{-1}(q_{FF},\Omega)$ ha una scalinata per $|\Omega|\lesssim0.03$ (gradini a $\Omega\approx0.001$,
+$0.006$--$0.012$, $0.018$) a tutte le $P$. Non dipende da nessuna manopola della bolla provata (nodi in $p$,
+angoli, finestre, griglia coerente) e non è sparita con le cure della $\Sigma$: la rugosità a it30 ($\Sigma$ vecchia) e a
+it60 ($\Sigma$ corretta) è la stessa. Quindi non viene dallo stato ma dal modo in cui la bolla è integrata.
+
+\subsection{Misura della cancellazione}
+La decomposizione $A A=(AA-A^0A^0)+A^0A^0$ serve solo se $A^0$ toglie da $A$ la parte che la griglia non
+risolve, cioè il nucleo del picco QP. Lo si misura direttamente, riga per riga, con la frazione non cancellata
+\begin{equation}
+U=\frac{\int_{|\omega-E|\le3\Gamma}|A-A^0|\,\dd\omega}{\int_{|\omega-E|\le3\Gamma}A\,\dd\omega},
+\end{equation}
+dove $A$ è ricostruita esattamente come nel residuo (eq.~\eqref{eq:Arebuild}, $\Sigma$ interpolata linearmente in
+$\omega$ e in $k$) e $\Gamma$ è la larghezza vera ($U=0$: cancellazione perfetta).
+
+\begin{center}
+{\small
+\begin{tabular}{lcccc}
+\toprule
+ & produzione & $Z$ fit, no pav. & $Z$ loc., pav.\ $10^{-3}$ & $Z$ loc., no pav. \\
+\midrule
+minoritario a $k_{F\dn}$ & 0.91 & 0.14 & 0.92 & \textbf{0.009} \\
+minoritario a $k_{F\dn}\pm0.02$ & 0.79--0.82 & 0.12--0.14 & 0.81--0.82 & \textbf{0.022} \\
+maggioritario a $k_{F\up}$ & 0.42 & 0.38 & 0.46 & \textbf{0.018} \\
+maggioritario a $|E|\approx0.002$ & 0.34--0.36 & 0.34--0.36 & 0.31 & \textbf{0.07} \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Due cause}
+\paragraph{1. Il pavimento.} $\tilde\Gamma=\max(\Gamma,10^{-3})$, ma $\Gamma=Z(|\Sigma''|+\eta)$ contiene già
+$Z\eta$: dove $Z\ll1$ il controllo è molto più largo del picco. A $k_{F\dn}$: $\Gamma=3.9\cdot10^{-5}$, controllo
+$10^{-3}$ (27 volte), altezza $\approx12$ contro $\approx3\cdot10^2$.
+
+\paragraph{2. Il residuo $Z$ fittato.} $Z$ veniva da un fit lineare di $\Sigma'$ su $|\omega-E|\le0.05$, ma
+$\Sigma'_\up(k_{F\up},\omega)$ scende di $\sim0.07$ per $|\omega|<0.03$ (stessa forma con la $\Sigma$ vecchia e nuova:
+è dello stato). Il fit media sopra questa struttura: $Z_\up=0.53$ invece di $0.33$ a $k_{F\up}$, $Z_\dn=0.039$
+invece di $0.0325$. Con $Z$ sbagliato è sbagliata anche $\Gamma=Z(|\Sigma''|+\eta)$. La posizione $E$ invece è
+giusta ($10^{-8}$ sulle righe, $\sim10^{-5}$ fra le righe).
+
+Ciascuna delle due da sola lascia nel residuo la maggior parte del picco (tabella): servono entrambe.
+
+\subsection{Cura del controllo}
+Il controllo deve essere lo sviluppo al primo ordine (sez.~\ref{sec:qp}) della \emph{stessa} $A$ che il residuo
+integra. Il residuo ricostruisce $A$ da $\Sigma'$ lineare a tratti fra i nodi $\omega_j$ della riga, quindi nella cella
+$[\omega_j,\omega_{j+1}]$ che contiene il polo
+\begin{equation}
+\partial_\omega\Sigma'\big|_{E}=s_j=\frac{\Sigma'(\omega_{j+1})-\Sigma'(\omega_j)}{\omega_{j+1}-\omega_j},\qquad
+Z=\frac{1}{1-s_j},\qquad \Gamma=Z\big(|\Sigma''(E)|+\eta\big),\qquad \tilde\Gamma=\Gamma
+\end{equation}
+(\texttt{QP\_Z\_LOCAL=1} in \texttt{qp\_dyson.extract\_qp\_dyson}; \texttt{-{}-qp-z-local -{}-qp-gamma-floor 1e-7}).
+L'estrattore serve solo alla bolla (controllo e add-back), non alla densità: cambia solo la variabile di
+controllo, la decomposizione resta esatta. Risultato: $U$ = 1--3\% (ultima colonna della tabella).
+
+Sulla bolla (riga $q_{FF}$): con $Z$ locale e senza pavimento, la variante col passo in $\varepsilon$ dimezzato e
+quella con pavimento $10^{-5}$ coincidono entro 0.002--0.006\,$\delta$; il residuo su griglia è circa la metà e più
+liscio. La produzione era sbagliata fino a 0.06\,$\delta$ per $0.002<\Omega<0.01$.
+
+\subsection{Secondo problema: la finestra angolare dell'add-back}
+Corretto il controllo, nell'add-back restava una ``depressione'' a $0.002<\Omega<0.006$ seguita da un gradino a
+$\Omega\approx0.007$. È un artefatto della quadratura angolare. I nodi fitti in $\phi$ stavano solo in una
+finestra $|k_--k_{F\dn}|\le h=0.08$; fuori, un pannello di Gauss--Legendre grossolano. Il minoritario è piattissimo
+($v_\dn=0.087$), quindi la finestra copre solo
+\begin{equation}
+|E_\dn|\le v_\dn h\approx0.007,
+\end{equation}
+e oltre, il suo picco (largo $\Gamma/v_\dn\approx0.005$ in $k_-$) è campionato a passi di 0.05--0.3. Prova: il
+gradino si sposta con la finestra ($h=0.16\Rightarrow\Omega\approx0.014$; $h=0.32$: sparito in $[0,0.03]$) e
+resta anche con $Z=1$, dispersioni lineari e larghezze costanti (quindi non è fisica). A $\Omega=0.005$ l'add-back
+valeva $-0.405\,\delta$ contro $-0.571\,\delta$ convergente.
+
+\paragraph{Cura: nodi angolari spaziati in energia.} I momenti del partner si scelgono con passo
+\begin{equation}
+\Delta k=c\,\frac{\Gamma_\dn(k)+\Gamma_{\rm ref}}{|\dd E_\dn/\dd k|},\qquad
+\Gamma_{\rm ref}=\min_{|E_\up|<0.01}\Gamma_\up,
+\end{equation}
+su tutto l'intervallo dove $|E_\dn|\le E_{\max}$ ($\Gamma_{\rm ref}$: la cresta di coppia non è mai più stretta
+della larghezza dell'altra linea), e diventano angoli con $\cos\phi=(p^2+Q^2-k_-^2)/(2pQ)$; trapezi fra di essi,
+Gauss--Legendre fuori (\texttt{adn\_phi.partner\_energy\_k\_nodes}, \texttt{COHERENT\_PHI\_ENERGY\_STEP}).
+Con $c=0.5$ bastano 105 nodi: l'add-back coincide con la forza bruta (finestra $\pm0.6$, 801 nodi per lato) entro
+$0.004\,\delta$, e dimezzare $c$ tre volte non cambia nulla. Costo come prima.
+
+\subsection{Il residuo su griglia}
+Il residuo aveva gobbe di $\sim0.01\,\delta$ da due direzioni:
+\begin{itemize}
+\item a $\Omega<0$ dalla griglia in $p$: il partner deve stare nel disco di Fermi minoritario, quindi
+$p\in[Q-k_{F\dn},Q+k_{F\dn}]=[0.75,1.38]$, dove la griglia uniforme (passo 0.066) ha solo $\sim10$ nodi;
+\item a $\Omega>0$ dalla stessa finestra angolare dell'add-back ($\pm0.05$, cioè $|E_\dn|\le0.0044$).
+\end{itemize}
+Cura: gli stessi nodi in energia anche nel residuo (\texttt{IMPI\_PHI\_ENERGY\_STEP}) e griglia $p$ con 181 nodi e
+32 per lato nelle finestre (\texttt{-{}-p-nodes 181 -{}-p-feature-nodes 32}).
+
+\begin{center}
+{\small
+\begin{tabular}{lccccc}
+\toprule
+rugosità [$\delta$] & tot.\ $\Omega{<}0$ & tot.\ $\Omega{>}0$ & res.\ $\Omega{<}0$ & res.\ $\Omega{>}0$ & a.-b.\ $\Omega{>}0$ \\
+\midrule
+produzione & 0.0050 & 0.0190 & 0.0053 & 0.0116 & 0.0238 \\
+$Z$ loc.\ + nodi in energia & 0.0034 & 0.0051 & 0.0035 & 0.0062 & 0.0072 \\
+\textbf{+ griglia $p$ 181} & \textbf{0.0009} & \textbf{0.0029} & 0.0018 & 0.0046 & 0.0072 \\
+idem, passo in energia /2 & 0.0008 & 0.0029 & 0.0019 & 0.0046 & 0.0072 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+(rugosità = scarto RMS da una media gaussiana larga 0.002 in $\Omega$). Il totale a $\Omega=0.005$ passa da
+$-0.138\,\delta$ (produzione) a $-0.349\,\delta$.
+
+\subsection{Il costo: la tabella del partner}
+Il 95\% del residuo era la media angolare del partner,
+\begin{equation}
+\bar A_\dn(p,\nu)=2\int_0^\pi\!\dd\phi\;A_\dn\big(k_-(\phi),\nu\big),\qquad \nu=\Omega-\varepsilon,
+\end{equation}
+ricalcolata per ogni fetta $\Omega$ (562 fette, qualche centinaio di nodi $\varepsilon$ ciascuna); le tre
+integrazioni in $\varepsilon$ (termica, ``medium'', ``no-thermal'') pesano meno del 2\%. Ma $\bar A_\dn$
+dipende solo da $(p,\nu)$: la si tabula una volta per riga $Q$, sia per la linea piena sia per il controllo, su
+\begin{equation}
+\nu\in\{\pm\varepsilon_j\}\cup\{\pm\Omega_i\}\cup\{0\}\cup\{\pm\nu_m\},\qquad \nu_m\ \text{geometrici in}\ [0.03,\Omega_{\max}]\ (3000),
+\end{equation}
+e la si interpola linearmente in $\nu$ (\texttt{IMPI\_PARTNER\_TABLE=1}). I punti critici dell'unione,
+$\nu=-\varepsilon_j$ del nucleo e $\nu=0$, sono esattamente sulla griglia. Rispetto al calcolo fetta per fetta:
+differenza $\le0.0014\,\delta$ su tutto $\Omega$, shift entro $10^{-4}\,\delta$; residuo 421\,s $\to$ 37\,s
+($\times12$) sulla stessa configurazione, e 37\,s contro 174\,s della produzione attuale.
+
+\subsection{Grandi $\Omega$ (nota)}
+Per $\Omega\gtrsim0.3$ il residuo resta sui pannelli esterni grossolani. Estendendo i nodi in energia a tutto
+l'arco ($E_{\max}=250$) e dimezzando il passo massimo, lo shift a $q_{FF}$ converge (differenze fra passi successivi
+$0.076\to0.019\to0.010\,\delta$): l'effetto netto rispetto alla produzione è $\approx-0.035\,\delta$, cioè
+$\Delta g\approx-4\cdot10^{-4}$. Non serve per la levigatezza vicino a $\Omega=0$ e costa 3--4 volte la
+configurazione raccomandata (ancora meno della produzione attuale).
+
+\subsection{Configurazione raccomandata}
+Sopra la ricetta L6c:
+\begin{center}
+\texttt{-{}-qp-z-local -{}-qp-gamma-floor 1e-7 -{}-phi-energy-step 0.5 -{}-partner-table}\\
+\texttt{-{}-p-nodes 181 -{}-p-feature-nodes 32}\\
+\texttt{-{}-coherent-nk 384 -{}-coherent-k-graded-n 80 -{}-coherent-phi-panels 24 -{}-coherent-phi-feature-n 25}
+\end{center}
+Tutte le opzioni sono spente di default. Effetto sullo shift a $P=0.90$: $\Delta g$ fra $-0.0005$ e $-0.0015$
+(la parte incerta viene dai grandi $\Omega$, sez.~\ref{sec:floor}); la levigatezza vicino a $\Omega=0$ non ne dipende.
+
+
+%=====================================================================
+\section{Self-energy: finestra esatta sui poli stretti}
+%=====================================================================
+(\texttt{sigma\_engine.\_im\_sigma\_row\_pair\_native}, \texttt{\_cell\_window\_correction};
+\texttt{-{}-sigma-cell-window})
+
+In $\Sigma_\sigma(k,\omega)$ l'angolo sta sul fermione interno:
+\begin{equation}
+T(Q,\varepsilon)=2\int_0^{\theta^*}\!\dd\theta\;A_{\bar\sigma}\big(p(\theta),\varepsilon\big),\qquad
+p^2=Q^2+k^2-2Qk\cos\theta,\qquad \cos\theta^*=\frac{Q^2+k^2-p_{\max}^2}{2Qk}
+\end{equation}
+(parità e taglio esatto $p\le p_{\max}$); poi $\Ima\Sigma$ integra $A_{\rm pair}(Q,\Omega)\,T(Q,\Omega-\omega)$
+su $Q$ e sulla finestra $T=0$ in $\Omega$. La regola base è il punto medio,
+$T\simeq2\sum_j\Delta\theta\,A(p(\theta_j),\varepsilon)$ con $\Delta\theta=\theta^*/n_\theta$.
+
+\paragraph{Sottrazione e add-back sulle celle.} Per ogni polo stretto di $A_{\bar\sigma}$ a $p_*(\varepsilon)$,
+di larghezza vera $\gamma_p$ in $p$ (dalle tabelle dei poli), l'angolo del polo è
+$\cos\theta_p=(Q^2+k^2-p_*^2)/(2Qk)$ e la sua larghezza in $\theta$ è
+\begin{equation}
+g_\theta=\frac{\gamma_p}{|\dd p/\dd\theta|+\sqrt{\gamma_pQk/(2p_*)}},\qquad \frac{\dd p}{\dd\theta}=\frac{Qk\sin\theta}{p}
+\end{equation}
+(regime lineare; ai bordi dell'arco $p-p_*\simeq\pm\frac{Qk}{2p}(\theta-\theta_p)^2$ e la larghezza
+diventa $\sqrt{2p\gamma_p/(Qk)}=\gamma_p/\sqrt{\gamma_pQk/(2p)}$), limitata a $[10^{-9},10]\,\Delta\theta$.
+Per le celle $c\in\{i_p-1,i_p,i_p+1\}$ attorno al polo (una cella reclamata da più poli va al più vicino):
+\begin{equation}
+T\;\to\;T+2\sum_c\Big[\int_{\rm cella\ c}\!\dd\theta\,A\big(p(\theta),\varepsilon\big)-\Delta\theta\,A\big(p(\theta_c),\varepsilon\big)\Big].
+\end{equation}
+L'integrale esatto della cella si spezza in:
+\begin{itemize}
+\item un nucleo $|\theta-\theta_p|\le50\,g_\theta$ con $\theta=\theta_p+g_\theta\tan u$:
+$\dd\theta=g_\theta\sec^2u\,\dd u$ e una lorentziana in $\theta$ diventa \emph{costante} in $u$
+(Gauss--Legendre esatto, 24 nodi);
+\item i due pezzi esterni in $\ln d$, $d=|\theta-\theta_p|$, con $\dd\theta=d\,\dd(\ln d)$: sia la coda
+$1/d^2$ sia un fondo piatto sono lisci in $\ln d$ (Gauss--Legendre, 12 nodi).
+\end{itemize}
+Altre due scelte di quadratura (non analitiche): l'integrale in $\Omega$ sull'unione dei nodi della
+tabella di coppia e di $\varepsilon_{\rm tab}+\omega$ (\texttt{-{}-sigma-omega-union}), e un nucleo fitto
+$|\varepsilon|\le1$ a passo $2\cdot10^{-3}$ nelle tabelle dei poli (\texttt{-{}-sigma-ring-eps-core}).
+
+%=====================================================================
+\section{Densità: coda di contatto e coda $\eta$}
+%=====================================================================
+(\texttt{density.py})
+
+\paragraph{Add-back della coda di contatto.} Oltre $k_0=k_{\rm update\,max}=8$ la linea è il modello di
+contatto $\Sigma=\Delta_\infty^2/(\omega+\xi'_k)$, $\xi'_k=k^2-\mu_{\rm int}$ con
+$\mu_{\rm int}=\mu_{\bar\sigma}+\sigma_{0\bar\sigma}$ (\texttt{-{}-high-k-internal-sigma0}), e
+$\xi_k=k^2-\mu_\sigma-\sigma_{0\sigma}$. I due poli di
+$G^{-1}=\omega-\xi-\Delta^2/(\omega+\xi')$ sono
+$\omega_\pm=\frac12\big[\xi-\xi'\pm\sqrt{(\xi+\xi')^2+4\Delta^2}\big]$ e il peso occupato è
+\begin{equation}
+n(k)=\frac12\Big[1-\frac{\beta}{\sqrt{\beta^2+4\Delta^2}}\Big],\qquad \beta(k)=\xi+\xi'=2k^2-\mu_\sigma-\sigma_{0\sigma}-\mu_{\rm int}.
+\end{equation}
+Con $\dd\beta=4k\,\dd k$:
+\begin{equation}
+\int_{k_0}^\infty\!k\,\dd k\,n(k)=\frac14\int_{\beta_0}^\infty\!\frac{\dd\beta}2\Big[1-\frac\beta{\sqrt{\beta^2+4\Delta^2}}\Big]
+=\frac18\Big[\beta-\sqrt{\beta^2+4\Delta^2}\Big]_{\beta_0}^{\infty}
+=\boxed{\;\frac{\sqrt{\beta_0^2+4\Delta^2}-\beta_0}{8}\;}
+\end{equation}
+(\texttt{-{}-density-tail-model}; nel codice $m(\cdot)/8$ con $m=1$).
+
+\paragraph{Sottrazione della coda $\eta$.} L'allargamento artificiale $\eta$ fa trapelare peso
+attraverso $\omega=0$. Per una linea quasi libera di larghezza $\eta$, lontano dal livello di Fermi
+($|\xi|>3\eta$), su una griglia $[\omega_{\rm lo},\omega_{\rm hi}]$:
+\begin{align}
+\text{guadagno }(\xi>0):&\quad \int_{\omega_{\rm lo}}^0\frac{\eta/\pi}{(\omega-\xi)^2}\dd\omega=\frac\eta\pi\Big[\frac1\xi-\frac1{\xi-\omega_{\rm lo}}\Big],\\
+\text{perdita }(\xi<0):&\quad \int_0^{\omega_{\rm hi}}\frac{\eta/\pi}{(\omega-\xi)^2}\dd\omega=\frac\eta\pi\Big[\frac1{|\xi|}-\frac1{\omega_{\rm hi}-\xi}\Big],
+\end{align}
+con $\xi=k^2-\mu_\sigma-\sigma_{0\sigma}$; la densità riportata è
+$n-\int_0^{k_0}k\,\dd k\,(\text{guadagno}-\text{perdita})$ (\texttt{-{}-density-eta-tail-subtract}).
+È una stima ($Z=1$, dispersione libera spostata) e tocca solo la misura, non l'iterazione.
+
+%=====================================================================
+\appendix
+\section{Parametri di produzione}
+%=====================================================================
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+pezzo & parametro & valore \\
+\midrule
+bolla & $\Lambda$ (\texttt{-{}-bubble-lambda}) & 6 \\
+ & nodi $p$ / finestre $k_F$ & 91 lineari / $\pm0.08$, 16 per lato da $10^{-4}$ \\
+ & $\phi$ residuo & 10 GL per pannello, 21 nella finestra $k_F$ ($\pm0.05$) \\
+ & reticolo $\varepsilon$ & passo $2.5\cdot10^{-4}$, $[-24,160]$; unione $|\varepsilon|\le0.12$ \\
+ & griglia $\Omega$ & 2095 nodi, $\pm240$ \\
+ & $\gamma_{\min}$ (controllo e add-back) & $10^{-3}$ \\
+ & \texttt{QP\_CONTROL\_RMAX} & 1 \\
+add-back & $k$ / grappoli & 192 / 40 per lato da $10^{-4}$ a $0.25$ \\
+ & $\phi$ & 12 pannelli, finestra $0.08$, 13 per lato da $10^{-4}$ \\
+$\Gamma^{-1}$ & $\eta_\gamma$ & $0.002$ \\
+ & taper & \texttt{qcut\_cosine}, $W=10$, qfreeze 1 \\
+ & KK fine del riferimento & passo $2.5\cdot10^{-4}$, $\pm0.1$ \\
+ & complemento UV / guardia & sì / $Q\ge2\Lambda$ \\
+ & clamp di segno & on \\
+$\Sigma$ & $n_\theta$ & 32 \\
+ & finestra a celle & 24 nodi nucleo (50 larghezze) + 12 per lato \\
+ & unione $\Omega$ / nucleo $\varepsilon$ poli & sì / $2\cdot10^{-3}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\end{document}

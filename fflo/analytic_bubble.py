@@ -562,6 +562,19 @@ def coherent_impi_phipanel(
     Z1_k = _interp(kk, k_up, Z_up)
     G1_k = np.maximum(_interp(kk, k_up, G_up), gamma_floor)
 
+    # COHERENT_PHI_ENERGY_STEP (2026-10-12, opt-in, 0 = off): angular nodes at partner momenta spaced in energy
+    # (adn_phi.partner_energy_k_nodes) instead of a +-phi_feature_half_width window in k around kF.
+    _os = __import__("os")
+    e_step = float(_os.environ.get("COHERENT_PHI_ENERGY_STEP", "0") or 0.0)
+    partner_nodes = None
+    if e_step > 0.0:
+        from fflo.adn_phi import partner_energy_k_nodes
+        Eu_k = _interp_e(kk, k_up, E_up)
+        near = np.abs(Eu_k) < 0.01
+        g_ref = float(np.min(G1_k[near])) if np.any(near) else float(gamma_floor)
+        partner_nodes = partner_energy_k_nodes(
+            k_dn, np.asarray(E_dn, float), np.maximum(np.asarray(G_dn, float), gamma_floor),
+            g_ref=g_ref, step=e_step, e_max=float(_os.environ.get("COHERENT_PHI_ENERGY_EMAX", "0.5")))
     geom_chunks, _, _ = build_phipanel_geometry_cache(
         k_dn,
         kk,
@@ -571,8 +584,9 @@ def coherent_impi_phipanel(
         phi_panel_chunk_size=int(phi_panel_chunk_size),
         k_features=[float(x) for x in (kf_features or [])],
         k_feature_n_local=int(phi_feature_n_local),
-        graded_min=float(__import__("os").environ.get("COHERENT_PHI_GRADED_MIN", "0") or 0.0),
+        graded_min=float(_os.environ.get("COHERENT_PHI_GRADED_MIN", "0") or 0.0),
         k_feature_half_width=float(phi_feature_half_width),
+        partner_k_nodes=partner_nodes,
     )
 
     return _coherent_impi_from_geometry(

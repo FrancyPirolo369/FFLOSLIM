@@ -379,6 +379,16 @@ def parse_args() -> argparse.Namespace:
              "0 = spento (2026-10-06)",
     )
     p.add_argument(
+        "--taper-dressed-end", type=float, default=0.0,
+        help="fine del taper qcut a soglia VESTITA + X (Omega = Q_taper^2/2 - (mu_up + sigma0_up) - (mu_dn + sigma0_dn) "
+             "+ X, sigma0 dalle cube), mai oltre la fine nuda 2 Lambda^2 - 5 - mu.  Ad alta P (|sigma0| ~ 65-90) fra la "
+             "soglia vestita e ~60 sopra la bolla vestita differisce davvero dal vuoto spostato (ramo repulsivo a +3, "
+             "peso 0.96) e va tenuta; oltre Lambda^2 + |sigma0| la bolla numerica perde il ramo (rumore).  La fine nuda "
+             "fissa butta la prima (Lambda 6: g -0.05) o tiene il secondo (Lambda >= 10: gara rovesciata, esplosione).  "
+             "X ~ 60-80 con Lambda^2 > X: offline 0.97 Lambda 8/10/12 -> g 1.706/1.708/1.704, esatto 1.7005.  "
+             "0 = spento (2026-10-21)",
+    )
+    p.add_argument(
         "--uv-complement", type=float, default=0.0,
         help="aggiunge a ImPi_num il complemento |p| > Lambda (p = momento del maggioritario, come nella bolla "
              "numerica) di particelle libere con mu -> mu + sigma0: -(1/8) x frazione del cerchio di energia fuori "
@@ -577,6 +587,7 @@ def build_residual_omega_taper(
 # Lambda della bolla numerica (p_cutoff della tabella ImPi), letto da main(): serve al taper qcut
 _TAPER_P_CUT = 4.0
 _TAPER_SIGMA0 = (0.0, 0.0)   # (sigma0_up, sigma0_dn) con --taper-sigma0, altrimenti zero
+_TAPER_DRESSED = (0.0, 0.0, 0.0)   # (X, sigma0_up, sigma0_dn) con --taper-dressed-end X, altrimenti X = 0 (spento)
 
 
 def _qcut_end(q, mu_up: float, mu_dn: float, width: float):
@@ -587,6 +598,7 @@ def _qcut_end(q, mu_up: float, mu_dn: float, width: float):
     Omega ~ 30 per Q <= 2, 48 a Q = 4, 114 a Q = 8); fine = quel valore - 5 (2026-10-04, corretto: la prima
     versione usava la shell completa, Q^2/2 + 2 (Lambda - Q/2)^2, che a Q >~ 1.5 tagliava il continuo)."""
     q = np.asarray(q, dtype=float)
+    mu_up_bare, mu_dn_bare = float(mu_up), float(mu_dn)
     # --taper-sigma0: energie vestite, mu -> mu + sigma0 (la bolla vestita perde supporto |sigma0| piu' in alto)
     mu_up = float(mu_up) + float(_TAPER_SIGMA0[0])
     mu_dn = float(mu_dn) + float(_TAPER_SIGMA0[1])
@@ -594,7 +606,14 @@ def _qcut_end(q, mu_up: float, mu_dn: float, width: float):
     starve = q ** 2 - float(mu_up) - float(mu_dn) + 2.0 * _TAPER_P_CUT ** 2 - 5.0
     # mai prima della fine del vecchio qkin (e2 + 20): con la sfumatura larga width <= 20, w_qcut >= w_qkin
     # a ogni (Q, Omega), cioe' qcut tiene sempre almeno tanto residuo (continuo) quanto qkin
-    return np.maximum(starve, (q + kf_up) ** 2 - float(mu_dn) + max(20.0, float(width)))
+    floor = (q + kf_up) ** 2 - float(mu_dn) + max(20.0, float(width))
+    end = np.maximum(starve, floor)
+    if float(_TAPER_DRESSED[0]) > 0.0:
+        # --taper-dressed-end (2026-10-21): fine a soglia vestita + X, mai oltre la fine nuda, mai sotto il pavimento qkin
+        end_d = (0.5 * q ** 2 - (mu_up_bare + float(_TAPER_DRESSED[1])) - (mu_dn_bare + float(_TAPER_DRESSED[2]))
+                 + float(_TAPER_DRESSED[0]))
+        end = np.minimum(end, np.maximum(end_d, floor))
+    return end
 
 
 def build_residual_qkin_taper(
@@ -1039,8 +1058,9 @@ def main() -> None:
     shift_full = float(args.ref_sigma0_shift) >= 2.0
     comp_on = float(args.uv_complement) > 0.0
     taper_sig_on = float(args.taper_sigma0) > 0.0
+    dressed_end_on = float(args.taper_dressed_end) > 0.0
     sigma0_up_used = sigma0_dn_used = 0.0
-    if shift_on or comp_on or taper_sig_on:
+    if shift_on or comp_on or taper_sig_on or dressed_end_on:
         if reference_mode_used != "proxy_residual":
             raise ValueError("--ref-sigma0-shift / --uv-complement / --taper-sigma0 valgono solo con proxy_residual")
         if shift_on and not (kk_max_n is None and float(args.kk_pad) == 0.0 and kk_tail_alpha_used is None):
@@ -1054,6 +1074,9 @@ def main() -> None:
     mu_dn_s = float(mu_dn) + sigma0_dn_used
     global _TAPER_SIGMA0
     _TAPER_SIGMA0 = (sigma0_up_used, sigma0_dn_used) if taper_sig_on else (0.0, 0.0)
+    global _TAPER_DRESSED
+    _TAPER_DRESSED = ((float(args.taper_dressed_end), sigma0_up_used, sigma0_dn_used) if dressed_end_on
+                      else (0.0, 0.0, 0.0))
     global _TAPER_P_CUT
     _TAPER_P_CUT = float(p_cutoff)
     if taper_mode_req.startswith(("qkin_", "qcut_")):
@@ -1439,6 +1462,7 @@ def main() -> None:
         n_uv_guard_rows=np.array(int(n_uv_guard), dtype=np.int64),
         ref_sigma0_shift=np.array(float(args.ref_sigma0_shift), dtype=np.float64),
         taper_sigma0=np.array(float(args.taper_sigma0), dtype=np.float64),
+        taper_dressed_end=np.array(float(args.taper_dressed_end), dtype=np.float64),
         uv_complement=np.array(float(args.uv_complement), dtype=np.float64),
         sigma0_up_used=np.array(float(sigma0_up_used), dtype=np.float64),
         sigma0_dn_used=np.array(float(sigma0_dn_used), dtype=np.float64),
