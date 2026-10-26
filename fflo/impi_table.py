@@ -185,6 +185,11 @@ def _compute_inline_control_scan_union(
     medium_raw = np.zeros(omega.size, dtype=float)
     support_accum = 0.0
 
+    # IMPI_NO_SUB (2026-10-26, opt-in): niente sottrazione A0 (A_up A_dn integrato da solo sugli stessi nodi: energia del
+    # partner, unione eps, reticoli); A0 non si valuta piu' qui e pairbuild non aggiunge la parte analitica.  Banco 22 ott
+    # sulla cuba 0.85 cv it12 contro la Thouless esatta: forma del disco uguale o migliore, costo ~2.3x minore
+    # (out/report_20261022/bench_sub/).
+    no_sub = os.environ.get("IMPI_NO_SUB", "0") == "1"
     for io, omega_value in enumerate(omega):
         extra = _union_extra_nodes(eps_grid, core, float(omega_value))
         if extra.size:
@@ -202,8 +207,11 @@ def _compute_inline_control_scan_union(
             j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
             eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
         full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_o)
-        control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)
-        product_residual = aup_o * np.asarray(full_down, dtype=float) - cup_o * np.asarray(control_down, dtype=float)
+        if no_sub:
+            product_residual = aup_o * np.asarray(full_down, dtype=float)
+        else:
+            control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)
+            product_residual = aup_o * np.asarray(full_down, dtype=float) - cup_o * np.asarray(control_down, dtype=float)
         support_accum += float(np.mean(np.asarray(full_support, dtype=float)))
         values = compute_impi_raw_totals_for_slice(
             float(omega_value),

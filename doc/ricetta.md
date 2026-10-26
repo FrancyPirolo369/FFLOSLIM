@@ -1,17 +1,24 @@
-# Ricetta unica della linea critica (22 ottobre 2026)
+# Ricetta univoca della linea critica (26 ottobre 2026)
 
-Le opzioni stanno in `test/ricetta.sh` (`ricetta P`). Qui, per ognuna: cosa fa, perché c'è, su cosa poggia, stato.
+Le opzioni stanno in `test/ricetta.sh` (`ricetta`): le stesse a ogni P. Qui, per ognuna: cosa fa, perché c'è, su cosa
+poggia, stato.
 
-Stato: **fissa** = giustificata e uguale per ogni P · **regola** = dipende da P attraverso la profondità del
-minoritario · **APERTA** = da decidere con un test prima di fidarsene · **misura** = non cambia i conti.
+Stato: **fissa** = giustificata e uguale per ogni P · **APERTA** = da decidere con un test prima di fidarsene ·
+**misura** = non cambia i conti.
 "Nota del …" = risultato ereditato dalle note di lavoro, non rifatto oggi.
 
-## Regola (Λ e dintorni)
+## Niente regole su P (26 ott)
 
-La soglia del ramo minoritario, |μ↑ + σ0↓|, deve stare ben sotto l'inizio del taper, altrimenti il taper taglia il
-gradino +1/8 del residuo. Con Λ 6 il taper comincia a ~57. Margine misurato il 22 ott: 35 / 21 / **10** a P = 0.75 /
-0.80 / 0.85. Quindi da P ≥ 0.85: Λ 10, taper alle soglie vestite (dressed end 80), tabella fino a Ω = 420, Σ fino a
-ω = 400 con 289 nodi. Sotto: Λ 6, Σ con 193 nodi.
+Fino al 22 ott Λ e dintorni dipendevano da P (Λ 6 sotto 0.85, Λ 10 sopra). Ora Λ 10, taper alle soglie vestite
+(dressed end 80), tabella fino a Ω = 420 e Σ fino a ω = 400 con 289 nodi valgono a ogni P. Prove:
+- **banco Λ 22 ott** (cuba 0.85 cv it12, bolla senza sottrazione, `out/report_20261022/bench_sub/compare_lam10.py`),
+  contro la Thouless esatta con Λ → ∞ (converge come Λ^-1.88, livello −0.14951): Λ 6 dà g +0.0050 e un disco
+  troppo piatto di 3–6e-5 (gobba a 0.25 qff, pin spostato); Λ 10 + dressed end dà g +0.0008, forma ±3e-5, massimo a
+  Q = 0 come l'esatto; Λ 10 con la fine nuda rompe la forma (−12e-5 a 0.9 qff);
+- a Λ 6 la fine del taper (67) cade su una discesa: spostarla vale fino a ±0.02 in g a 0.85 (`taper_end_scan.py`);
+- Λ viene tagliato da solo a k_max della cuba − Q massimo della tabella: run_test lo gestisce (Q fino a 15.03).
+
+**APERTO:** Λ 10 a P bassa non è ancora validato (passo sul cluster contro la ricetta del 22 ottobre).
 
 ## A. Definizione del problema
 
@@ -28,17 +35,16 @@ gradino +1/8 del residuo. Con Λ 6 il taper comincia a ~57. Margine misurato il 
 
 | opzione | cosa fa | perché / prova | stato |
 |---|---|---|---|
-| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); a Ω bassi toglie solo l'1–10% dell'integrando. **Banco 22 ott** (cuba 0.85 cv it12, stessi nodi, `out/report_20261022/bench_sub/`): forma del disco contro esatto +4.3/+4.1/+3.5/+4.6/+7.7e-5 con, +3.2/+3.6/+3.0/+3.8/+6.3e-5 senza (Q = 0.25…1 qff); livello uguale; senza costa ~2.3× meno | **DA TOGLIERE** (serve un'opzione che tenga i nodi angolari in energia senza A0) |
-| `--control-analytic`, `--qp-control-rmax 1`, `--qp-e-interp-k2`, `--qp-z-local`, `--qp-branch-track` | come si costruisce A0 | servono solo alla sottrazione | **APERTE** (cadono con la sottrazione) |
-| `--qp-gamma-floor 1e-5` | larghezza minima di A0 | validato solo a 0.80 (forma 0.4e-5); a 0.85 peggiorava la griglia (−4e-5) | **APERTA** (cade con la sottrazione) |
-| `--coherent-*` (phipanel, nk 192, panels 12, feature-n 12, graded 1e-6, k-graded-n 40) | quadratura della parte analitica A0·A0 | dente dopo qff, forma (note 2 e 21 ott) | **APERTE** (cadono con la sottrazione) |
+| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); a Ω bassi toglie solo l'1–10% dell'integrando. **Banco 22 ott** (cuba 0.85 cv it12, stessi nodi, `out/report_20261022/bench_sub/`): forma del disco contro esatto +4.3/+4.1/+3.5/+4.6/+7.7e-5 con, +3.2/+3.6/+3.0/+3.8/+6.3e-5 senza (Q = 0.25…1 qff); livello uguale; senza costa ~2.3× meno | **SPENTA** con `--impi-no-sub` (26 ott): stessi nodi, niente A0 né parte analitica |
+| `--control-analytic`, `--qp-control-rmax 1`, `--qp-e-interp-k2`, `--qp-z-local`, `--qp-branch-track`, `--qp-gamma-floor 1e-5` | estrazione delle quasiparticelle | senza sottrazione servono ancora a piazzare i nodi angolari in energia del partner (posizione e larghezza del ramo); tenute uguali al banco del 22 ott | fisse (non toccate) |
+| `--coherent-*` (phipanel, nk 192, panels 12, feature-n 12, graded 1e-6, k-graded-n 40) | quadratura della parte analitica A0·A0 | con `--impi-no-sub` la parte analitica non si calcola | inerti |
 | `--phi-energy-step 0.125` | nodi angolari del partner distribuiti in energia | forma del disco da 9e-5 a 0.4e-5 (0.80, 21 ott) | fissa; da ricontrollare senza sottrazione |
 | `--angular-feature-nodes 21` | nodi angolari attorno a kF del partner | con 7 il polo minoritario dava spike (nota 1 ott) | fissa |
 | `--p-nodes 181`, `--p-feature-* 0.08/32/kf_only`, `--impi-p-graded-min 1e-6` | griglia in p, fitta e graduata a kF↑ | spike di ImΓ⁻¹ a Ω ≈ 0 e gobbe a Ω < 0 (note 29 set, 2 ott) | fissa |
 | `--lattice-dw 2.5e-4`, `--lattice-n-linear 160`, `--lattice-n-tail 400`, `--lattice-ir 1e-6` | reticoli in Ω ed ε | risolvere il polo minoritario a δ piccolo (nota 29 set) | fissa |
 | `--impi-eps-union 0.12` | nucleo del reticolo ε spostato su ε = Ω | strisce in ImΓ⁻¹, rugosità /50–100 (nota 29 set) | fissa |
-| `--bubble-lambda` | taglio \|p\| < Λ | vedi regola; 0.97: Λ 6 sottostima g di 0.046 | regola |
-| `--omega-tail-max` | estremo Ω della tabella | continuo degli stati profondi | regola |
+| `--bubble-lambda 10` | taglio \|p\| < Λ | vedi sopra; 0.97: Λ 6 sottostima g di 0.046 (nota 19 ott) | fissa; APERTO a P bassa |
+| `--omega-tail-max 420` | estremo Ω della tabella | continuo degli stati profondi; serve a Σ fino a 400 | fissa |
 | `--omega-per-row`, `--partner-table`, `--skip-guard-rows` | velocità | stessi numeri entro 1e-3 δ (note 7 e 12 ott) | fissa |
 
 ## C. Da Π a Γ
@@ -47,7 +53,7 @@ gradino +1/8 del residuo. Con Λ 6 il taper comincia a ~57. Margine misurato il 
 |---|---|---|---|
 | `--taper-mode qcut_cosine`, `--taper-stop 10` | residuo intero fin dove la bolla con \|p\| ≤ Λ è completa, poi coseno | 22 ott: esclude il passaggio di consegne bolla numerica → complemento UV (gradino, −0.14), che dipende da Q (±25e-5 su ReΓ⁻¹) | fissa |
 | `--taper-qfreeze 1` | per Q < qff il taper della riga qff | il taper mobile spostava la gara di +4.5 δ a 0.85 (nota 3 ott) | fissa |
-| `--taper-dressed-end` | taper alle soglie vestite | vedi regola | regola |
+| `--taper-dressed-end 80` | taper alle soglie vestite (mai oltre la fine nuda: a Λ 6 non fa niente) | vedi sopra | fissa |
 | `--ref-sigma0-shift 1` | vuoto di riferimento spostato da σ0 | 0.97: g 1.69 → 2.15 offline contro esatto (nota 19 ott) | fissa |
 | `--uv-complement 1`, `--uv-guard-lambda 2` | complemento \|p\| > Λ con μ + σ0; oltre 2Λ solo Γ0 | picco di ReΓ⁻¹ a Q = 2Λ (nota 6 ott) | fissa |
 | `--ref-kk-fine-step 2.5e-4` | KK fine del riferimento | oscillazioni a Q piccolo (nota 3 ott); **22 ott: a 0.98 righe Q = 0 e Q = 0.003 differiscono di ~1e-5 per questo pezzo** | fissa, da guardare |
@@ -58,7 +64,8 @@ gradino +1/8 del residuo. Con Λ 6 il taper comincia a ~57. Margine misurato il 
 | opzione | cosa fa | perché / prova | stato |
 |---|---|---|---|
 | `--sigma-nk 18`, `--sigma-k-kf-offsets 0.01:0.03:0.1:0.3:0.6` | 28 righe k di Σ fresca, le altre interpolate | DOS a kF (nota 1 ott); **22 ott: rumore fra righe ±0.1–0.6 sul minoritario (banda 0.03) e tasca alla tangenza k = kF↑ − Q\* quando Q\* ≠ 0** | **APERTA** |
-| `--sigma-nomega` (193 / 289), `--sigma-omega-dense-w 0.06`, `--sigma-omega-ir 1e-3`, `--w-update-max` | nodi e finestra in ω di Σ | nodi ω = manopola dominante (nota 30 set); ω > 30 pesa ≤ 1.5 su σ0 (22 ott) | regola |
+| `--sigma-nomega 289`, `--sigma-omega-dense-w 0.06`, `--sigma-omega-ir 1e-3`, `--w-update-max 400` | nodi e finestra in ω di Σ | nodi ω = manopola dominante (nota 30 set). Fuori dalla finestra ImΣ è ZERO: con la finestra a 144 ImΣ↓(kF, 140) = −1.15 e poi 0, la KK perde ~−1.8 su ReΣ(k, 0) (uguale per k ≤ 1.2, la assorbe σ0) e sposta il ramo libero di ~0.1–0.4 (22 ott, `sigma_kk_tail.py`) | fissa |
+| `--sigma-eps-ir 1e-7` | nodi in ε geometrici da 1e-7 al passo del nucleo (10 per decade) nella media del partner di Σ | **banco 26 ott** contro la forza bruta (`test/integration_audit/sigma_eps_ir/`, 0.50/0.75/0.85/0.98, 2 spin, 2 righe, \|ω\| ≤ 4e-3): senza, \|ImΣ\| sbagliata da decine a centinaia di % (0.75 Σ↑ a kF↑ fino a 3.7×); con, 1–3% | fissa |
 | `--sigma-cell-window`, `--sigma-omega-union`, `--sigma-ring-eps-core 0.002` | quadrature di Σ | ImΣ↑ ondulata 9%, ±3% (nota 8 ott) | fissa |
 | `--pintmax 12` | taglio del momento interno di Σ | | fissa |
 | `--cube-eta 1e-5`, `--w-base-ir 1e-6` | η delle G e nodi IR in ω | coerenti con δ = 1e-6 | fissa |
@@ -73,12 +80,15 @@ solo delle ultime 2 iterazioni. Non cambiano i conti.
 
 ## Cosa non c'è più rispetto alle ricette vecchie
 
+- ricetta del 22 ott (fissa + regola): Λ 6 sotto P 0.85, sottrazione matched, Σ senza nodi in ε fitti, finestra di Σ a
+  144 sotto 0.85;
 - d1e6x (0.10–0.40): `global-max` al posto di `disk-max`, niente `ref-sigma0-shift`, niente `pole-all-roots`;
 - d6m (0.50–0.75): passo angolare 0.5, pavimento 1e-7, senza vestizione né deposito dei poli;
 - hp10 (0.90–0.95): δ = 1e-5.
 
-## Prossimi passi (banco locale rapido, nessuna run lunga)
+## Prossimi passi
 
-1. Sottrazione: `direct` contro `matched` contro la Thouless esatta, sulla stessa cuba, poche righe Q del disco.
-2. Se `direct` regge: togliere la sottrazione e le opzioni APERTE che dipendono da lei.
-3. Ridurre i punti dove non contano, una griglia alla volta, controllando la forma del disco contro l'esatto.
+1. Sul cluster: un passo a 0.50 e uno a 0.85 dalle stesse cube, ricetta del 22 ottobre contro ricetta univoca
+   (σ0, ramo libero, Thouless esatta → Δg). Valida Λ 10 a P bassa e misura quanto pesa la Σ corretta su g.
+2. Rifare 0.90 e 0.95 (hp10: δ 1e-5, finestra di Σ a 144) con la ricetta univoca.
+3. Righe di Σ (28, PCHIP in k) e tasca alla tangenza: ancora APERTA.

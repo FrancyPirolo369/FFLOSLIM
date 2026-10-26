@@ -351,6 +351,12 @@ CONFIG = [
     ("sigma-omega-union", False, "env SIGMA_PN_OMEGA_UNION=1 per density: l'integrale in Omega di Sigma sull'unione dei nodi della "
                                  "tabella di coppia e della tabella del fermione (prima: trapezio sui soli nodi di coppia -> "
                                  "ImSigma_up ondulata del 9%) (2026-10-08)"),
+    ("impi-no-sub", False,       "env IMPI_NO_SUB=1 per pairbuild: bolla senza la sottrazione A0 (griglia[A A] sugli stessi nodi, "
+                                 "niente parte analitica).  Banco 22 ott a 0.85: forma del disco uguale o migliore contro "
+                                 "l'esatto, ~2.3x piu' veloce (2026-10-26)"),
+    ("sigma-eps-ir", 0.0,        "env SIGMA_PN_EPS_IR per density: nodi in eps geometrici da +-valore al passo del nucleo (10 per "
+                                 "decade) nella media del partner di Sigma.  Contro la forza bruta (26 ott): ImSigma a |w| < 4e-3 "
+                                 "sbagliata del 20-90% a 0.98 e fino al 57% a 0.85 senza, 1-6% con 1e-7.  0 = spento"),
     ("sigma-ring-eps-core", 0.0, "env SIGMA_PN_RING_EPS_CORE per density: passo del nucleo |eps|<=1 della griglia in energia delle "
                                  "tabelle dei poli (0 = spento; 2e-3 consigliato: sui rami piatti del minoritario la finestra "
                                  "esatta finiva fuori dal polo, livello di ImSigma_up +-3% con n_theta) (2026-10-08)"),
@@ -633,6 +639,10 @@ def main(argv=None):
         env["SIGMA_PN_OMEGA_UNION"] = "1"
     if cfg["sigma_ring_eps_core"] > 0.0:
         env["SIGMA_PN_RING_EPS_CORE"] = f"{cfg['sigma_ring_eps_core']:g}"
+    if cfg["impi_no_sub"]:
+        env["IMPI_NO_SUB"] = "1"
+    if cfg["sigma_eps_ir"] > 0.0:
+        env["SIGMA_PN_EPS_IR"] = f"{cfg['sigma_eps_ir']:g}"
     if cfg["coherent_k_graded_n"] > 0:
         env["COHERENT_K_GRADED_N"] = str(cfg["coherent_k_graded_n"])
     env["COHERENT_PHI_PANELS"] = str(cfg["coherent_phi_panels"])

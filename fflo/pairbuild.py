@@ -484,7 +484,10 @@ def main() -> None:
                 options,
             ),
         ) as pool:
-            analytic = np.asarray(list(pool.map(_cv_work, q.tolist(), chunksize=1)))
+            if os.environ.get("IMPI_NO_SUB", "0") == "1":   # 2026-10-26: niente sottrazione, niente parte analitica
+                analytic = np.zeros((q.size, omega.size))
+            else:
+                analytic = np.asarray(list(pool.map(_cv_work, q.tolist(), chunksize=1)))
 
         residual = np.asarray(result["ImPi"], dtype=float)
         total = residual + analytic

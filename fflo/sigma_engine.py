@@ -637,6 +637,16 @@ def _im_sigma_row_pair_native(
     eps_pos = 0.5 * np.exp(np.linspace(0.0, np.log(max(eps_hi, 1.0) / 0.5), n_str))
     eps_neg = -0.5 * np.exp(np.linspace(0.0, np.log(max(-eps_lo, 1.0) / 0.5), n_str))
     eps_tab = np.unique(np.concatenate([eps_neg[::-1], eps_core, eps_pos]))
+    # SIGMA_PN_EPS_IR (2026-10-26, opt-in, 0 = spento): nodi geometrici in eps da +-SIGMA_PN_EPS_IR fino al passo del
+    # nucleo, SIGMA_PN_EPS_IR_PPD per decade.  La media del partner T(q, eps) della coppia critica a Q* ha una buca larga
+    # ~1e-3 attorno a eps = 0 (superficie di Fermi dell'altro spin vista di striscio); col solo nucleo a passo 2e-3 la
+    # retta fra i nodi la riempie: |ImSigma_dn(w = -7e-4)| +78% sulla riga della tangenza a 0.85 cv it13, contro la forza
+    # bruta out/report_20261022/sigma_bench/integrand_tangency.py.
+    _eps_ir = float(os.environ.get("SIGMA_PN_EPS_IR", "0") or 0.0)
+    if _eps_ir > 0.0:
+        _ppd = float(os.environ.get("SIGMA_PN_EPS_IR_PPD", "10"))
+        _ir = np.geomspace(_eps_ir, _eps_core_dw, max(2, int(np.ceil(np.log10(_eps_core_dw / _eps_ir) * _ppd)) + 1))
+        eps_tab = np.unique(np.concatenate([eps_tab, -_ir, _ir]))
     eps_tab = eps_tab[(eps_tab >= eps_lo - 1.0) & (eps_tab <= eps_hi + 1.0)]
 
     # r34 kjac-ring: interpolate the k-independent pole tables onto eps_tab
