@@ -12,8 +12,8 @@ Stato: **fissa** = giustificata e uguale per ogni P · **APERTA** = da decidere 
 Fino al 22 ott Λ e dintorni dipendevano da P (Λ 6 sotto 0.85, Λ 10 sopra). Ora Λ 10, taper alle soglie vestite
 (dressed end 80), tabella fino a Ω = 420 e Σ fino a ω = 400 con 289 nodi valgono a ogni P. Prove:
 - **banco Λ 22 ott** (cuba 0.85 cv it12, bolla senza sottrazione, `out/report_20261022/bench_sub/compare_lam10.py`),
-  contro la Thouless esatta con Λ → ∞ (converge come Λ^-1.88, livello −0.14951): Λ 6 dà g +0.0050 e un disco
-  troppo piatto di 3–6e-5 (gobba a 0.25 qff, pin spostato); Λ 10 + dressed end dà g +0.0008, forma ±3e-5, massimo a
+  contro la Thouless esatta con Λ → ∞ (converge come Λ^-1.88, livello −0.14951): Λ 6 sottostima g di 0.0050 e dà un disco
+  troppo piatto di 3–6e-5 (gobba a 0.25 qff, pin spostato); Λ 10 + dressed end sottostima g di 0.0008, forma ±3e-5, massimo a
   Q = 0 come l'esatto; Λ 10 con la fine nuda rompe la forma (−12e-5 a 0.9 qff);
 - a Λ 6 la fine del taper (67) cade su una discesa: spostarla vale fino a ±0.02 in g a 0.85 (`taper_end_scan.py`);
 - Λ viene tagliato da solo a k_max della cuba − Q massimo della tabella: run_test lo gestisce (Q fino a 15.03).
@@ -35,9 +35,9 @@ Fino al 22 ott Λ e dintorni dipendevano da P (Λ 6 sotto 0.85, Λ 10 sopra). Or
 
 | opzione | cosa fa | perché / prova | stato |
 |---|---|---|---|
-| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); a Ω bassi toglie solo l'1–10% dell'integrando. **Banco 22 ott** (cuba 0.85 cv it12, stessi nodi, `out/report_20261022/bench_sub/`): forma del disco contro esatto +4.3/+4.1/+3.5/+4.6/+7.7e-5 con, +3.2/+3.6/+3.0/+3.8/+6.3e-5 senza (Q = 0.25…1 qff); livello uguale; senza costa ~2.3× meno | **SPENTA** con `--impi-no-sub` (26 ott): stessi nodi, niente A0 né parte analitica |
+| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); a Ω bassi toglie solo l'1–10% dell'integrando. **Banco 22 ott** (cuba 0.85 cv it12, stessi nodi, `out/report_20261022/bench_sub/`): forma del disco contro esatto +4.3/+4.1/+3.5/+4.6/+7.7e-5 con, +3.2/+3.6/+3.0/+3.8/+6.3e-5 senza (Q = 0.25…1 qff); livello uguale; senza costa ~2.3× meno | **TENUTA** (26 ott). Senza (`--impi-no-sub`) a 0.97–0.98 il residuo fra Ω ≈ 100 e la fine del taper (~175) esce 30–40× più rugoso (prodotto di due picchi stretti: ramo libero del minoritario a ~93 + k² e maggioritario), il disco sbaglia di 10–25e-5 contro l'esatto della stessa cuba e la run esplode (0.98 it2: contact +76%); con la sottrazione 2–3e-5 (`out/report_20261026/`, `test/integration_audit/check_univoca.py`). A 0.85 le due strade si equivalgono |
 | `--control-analytic`, `--qp-control-rmax 1`, `--qp-e-interp-k2`, `--qp-z-local`, `--qp-branch-track`, `--qp-gamma-floor 1e-5` | estrazione delle quasiparticelle | senza sottrazione servono ancora a piazzare i nodi angolari in energia del partner (posizione e larghezza del ramo); tenute uguali al banco del 22 ott | fisse (non toccate) |
-| `--coherent-*` (phipanel, nk 192, panels 12, feature-n 12, graded 1e-6, k-graded-n 40) | quadratura della parte analitica A0·A0 | con `--impi-no-sub` la parte analitica non si calcola | inerti |
+| `--coherent-*` (phipanel, nk 192, panels 12, feature-n 12, graded 1e-6, k-graded-n 40) | quadratura della parte analitica A0·A0 (di nuovo attiva: la sottrazione resta) | dente dopo qff, forma (note 2 e 21 ott) | fisse |
 | `--phi-energy-step 0.125` | nodi angolari del partner distribuiti in energia | forma del disco da 9e-5 a 0.4e-5 (0.80, 21 ott) | fissa; da ricontrollare senza sottrazione |
 | `--angular-feature-nodes 21` | nodi angolari attorno a kF del partner | con 7 il polo minoritario dava spike (nota 1 ott) | fissa |
 | `--p-nodes 181`, `--p-feature-* 0.08/32/kf_only`, `--impi-p-graded-min 1e-6` | griglia in p, fitta e graduata a kF↑ | spike di ImΓ⁻¹ a Ω ≈ 0 e gobbe a Ω < 0 (note 29 set, 2 ott) | fissa |
@@ -88,7 +88,8 @@ solo delle ultime 2 iterazioni. Non cambiano i conti.
 
 ## Prossimi passi
 
-1. Sul cluster: un passo a 0.50 e uno a 0.85 dalle stesse cube, ricetta del 22 ottobre contro ricetta univoca
-   (σ0, ramo libero, Thouless esatta → Δg). Valida Λ 10 a P bassa e misura quanto pesa la Σ corretta su g.
+1. Sul cluster: un passo a 0.50 dalle stesse cube, ricetta del 22 ottobre contro ricetta univoca (valida Λ 10 a P
+   bassa). Alte P (0.85–0.98): prima iterazione 26 ott su Leonardo, con la bolla senza sottrazione 0.97/0.98 esplose
+   (disco sbagliato 10–25e-5): si rilanciano con la sottrazione.
 2. Rifare 0.90 e 0.95 (hp10: δ 1e-5, finestra di Σ a 144) con la ricetta univoca.
 3. Righe di Σ (28, PCHIP in k) e tasca alla tangenza: ancora APERTA.
