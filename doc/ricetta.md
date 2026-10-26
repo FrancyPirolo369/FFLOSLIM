@@ -28,7 +28,7 @@ gradino +1/8 del residuo. Con Λ 6 il taper comincia a ~57. Margine misurato il 
 
 | opzione | cosa fa | perché / prova | stato |
 |---|---|---|---|
-| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); il 21 ott metà dell'errore di forma veniva dalla parte analitica | **APERTA**: test `direct` contro `matched` contro esatto |
+| sottrazione `matched` (default di pairbuild) | griglia[A·A − A0·A0] + esatto[A0·A0] | **22 ott: vicino alle superfici di Fermi A0 non cancella** (U ≈ 1 sul maggioritario a ±5% da kF↑, 1.7 sul minoritario a kF↓ col pavimento 1e-5); a Ω bassi toglie solo l'1–10% dell'integrando. **Banco 22 ott** (cuba 0.85 cv it12, stessi nodi, `out/report_20261022/bench_sub/`): forma del disco contro esatto +4.3/+4.1/+3.5/+4.6/+7.7e-5 con, +3.2/+3.6/+3.0/+3.8/+6.3e-5 senza (Q = 0.25…1 qff); livello uguale; senza costa ~2.3× meno | **DA TOGLIERE** (serve un'opzione che tenga i nodi angolari in energia senza A0) |
 | `--control-analytic`, `--qp-control-rmax 1`, `--qp-e-interp-k2`, `--qp-z-local`, `--qp-branch-track` | come si costruisce A0 | servono solo alla sottrazione | **APERTE** (cadono con la sottrazione) |
 | `--qp-gamma-floor 1e-5` | larghezza minima di A0 | validato solo a 0.80 (forma 0.4e-5); a 0.85 peggiorava la griglia (−4e-5) | **APERTA** (cade con la sottrazione) |
 | `--coherent-*` (phipanel, nk 192, panels 12, feature-n 12, graded 1e-6, k-graded-n 40) | quadratura della parte analitica A0·A0 | dente dopo qff, forma (note 2 e 21 ott) | **APERTE** (cadono con la sottrazione) |
