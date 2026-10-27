@@ -14,6 +14,9 @@
 #     L'opzione --impi-no-sub resta nel codice, spenta: a 0.85 equivale, sopra 0.95 NON usarla;
 #   - --sigma-eps-ir 1e-7: nodi in eps fitti verso 0 nella media del partner di Sigma (banco 26 ott contro la forza
 #     bruta: ImSigma a |w| < 4e-3 sbagliata da decine a centinaia di % a 0.50/0.75/0.85/0.98 senza, 1-3% con).
+#   - --omega-dressed-step 0.1 (27 ott): nodi Omega passo 0.1 attorno alla soglia del continuo vestito (|sigma0_dn| + 4,
+#     si sposta con sigma0).  Senza, il gradino della bolla li' cade a caso fra nodi distanti 2.4-4: 0.97 it8 aveva il
+#     disco storto di 3-28e-5 contro l'esatto, con il blocco entro 1.1e-5 (3.8 a qff); 0.95/0.98 a posto solo per caso.
 # Da validare: Lambda 10 a P bassa (passo sul cluster contro la ricetta del 22 ottobre).
 # Solo bash (sul login di ophfe1 non c'e' python).  Niente virgole (sbatch --export taglia ARGS alla prima virgola).
 
@@ -23,7 +26,7 @@ RICETTA="--alpha 0.4 --delta 1e-06 --thouless-q-mode disk-max --q-pin-cluster 0.
 --sigma-omega-ir 0.001 --sigma-cell-window --sigma-omega-union --sigma-ring-eps-core 0.002 --sigma-eps-ir 1e-07 \
 --sigma-nomega 289 --w-update-max 400 \
 --cube-eta 1e-05 --w-base-ir 1e-06 --pole-all-roots --pair-pole-deposit \
---bubble-lambda 10 --omega-tail-max 420 \
+--bubble-lambda 10 --omega-tail-max 420 --omega-dressed-step 0.1 \
 --p-nodes 181 --p-feature-width 0.08 --p-feature-nodes 32 --p-feature-mode kf_only --impi-p-graded-min 1e-06 \
 --lattice-dw 0.00025 --lattice-n-linear 160 --lattice-n-tail 400 --lattice-ir 1e-06 --impi-eps-union 0.12 \
 --angular-feature-nodes 21 --phi-energy-step 0.125 --omega-per-row --partner-table --skip-guard-rows \

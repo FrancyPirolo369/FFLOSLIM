@@ -45,6 +45,7 @@ Fino al 22 ott Λ e dintorni dipendevano da P (Λ 6 sotto 0.85, Λ 10 sopra). Or
 | `--impi-eps-union 0.12` | nucleo del reticolo ε spostato su ε = Ω | strisce in ImΓ⁻¹, rugosità /50–100 (nota 29 set) | fissa |
 | `--bubble-lambda 10` | taglio \|p\| < Λ | vedi sopra; 0.97: Λ 6 sottostima g di 0.046 (nota 19 ott) | fissa; APERTO a P bassa |
 | `--omega-tail-max 420` | estremo Ω della tabella | continuo degli stati profondi; serve a Σ fino a 400 | fissa |
+| `--omega-dressed-step 0.1` | nodi Ω passo 0.1 su [W_d − 10, W_d + 30], W_d = μ↑ − μ↓ − σ0↑ − σ0↓ delle cube | **27 ott**: il continuo vestito si accende con un gradino in ImΠ (0 → −0.12 in 1–3) a ~\|σ0↓\| + 4, che si sposta con σ0 a ogni iterazione; il reticolo geometrico lì ha buchi di 1.5–4. 0.97 it8: nessun nodo in 106–109, disco sbagliato fino a 28e-5 contro l'esatto delle stesse cube (σ0 grezzo saltava −103 → −88 in un passo); 0.98 fino a 13.6e-5 a 0.5–1 qff; 0.85 2–8e-5 a seconda dell'iterazione. Con il blocco entrambe entro ~1e-5 a ogni Q ≤ qff (`out/report_20261027/code_dressed/`, `step_explain.png`, `step_origin.png`). Modello a risposta nota: passo 0.1/0.2/0.3 → ≤ 1.1/2.2/4e-5. Costo +~25% nodi per riga | fissa |
 | `--omega-per-row`, `--partner-table`, `--skip-guard-rows` | velocità | stessi numeri entro 1e-3 δ (note 7 e 12 ott) | fissa |
 
 ## C. Da Π a Γ
