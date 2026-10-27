@@ -1040,6 +1040,9 @@ def add_geometric_ir_nodes(grid: np.ndarray, w_ir: float, w_top: float, per_deca
     return np.unique(np.concatenate([g, x, -x]))
 
 
+_DRESSED_EDGE = np.nan   # centro del blocco OMEGA_DRESSED_STEP (soglia del continuo vestito), impostato in main
+
+
 def maybe_enrich_omega_grid(
     omega_grid: np.ndarray,
     q_grid: np.ndarray,
@@ -1097,6 +1100,20 @@ def maybe_enrich_omega_grid(
     if step > 0.0 and np.isfinite(mu_up) and np.isfinite(mu_dn):
         span = abs(float(mu_up) - float(mu_dn)) + 0.1
         block = np.arange(-span, span + 0.5 * step, step)
+        block = block[(block > float(omega_grid[0])) & (block < float(omega_grid[-1]))]
+        out = np.unique(np.concatenate([out, block]))
+    # OMEGA_DRESSED_STEP (2026-10-27): uniform block around W_d = mu_up - mu_dn - sigma0_up - sigma0_dn
+    # (sigma0 of the cubes, set in main).  At high P the continuum of the dressed pair switches on with a sharp step at
+    # ~|sigma0_dn| + 4 (88/98/108 at P 0.95/0.98/0.97), and the step moves with sigma0 from one iteration to the next.
+    # When it falls in a gap of the lattice (0.97 it8: no node in 106-109) the KK tilts the Q < qff disk by up to 1e-4;
+    # a free-bubble model with the same step: 0.2-63e-5 on the production grid, <= 1.1e-5 with a 0.1 block.
+    # The window [W_d + LO, W_d + HI] (OMEGA_DRESSED_LO/HI, default -10/+30): with Q the step opens between
+    # (kF_up - Q)^2 and (kF_up + Q)^2 above -mu_dn - sigma0_dn, i.e. up to ~W_d + 20 at Q = 2.5 qff (P 0.97).
+    step_d = float(os.environ.get("OMEGA_DRESSED_STEP", "0") or 0.0)
+    if step_d > 0.0 and np.isfinite(_DRESSED_EDGE):
+        lo_d = float(os.environ.get("OMEGA_DRESSED_LO", "-10") or -10.0)
+        hi_d = float(os.environ.get("OMEGA_DRESSED_HI", "30") or 30.0)
+        block = np.arange(_DRESSED_EDGE + lo_d, _DRESSED_EDGE + hi_d + 0.5 * step_d, step_d)
         block = block[(block > float(omega_grid[0])) & (block < float(omega_grid[-1]))]
         out = np.unique(np.concatenate([out, block]))
     return out
@@ -1987,6 +2004,15 @@ def main() -> None:
         control_qp_dn = _qp_model(control_down_path)
         print(f"[impi-control] A0 ANALITICO dal modello QP (pavimento larghezza {control_qp_up[4]:g})", flush=True)
     eps0, mu_up, mu_dn = load_cube_physics(up_path)
+    global _DRESSED_EDGE
+    if float(os.environ.get("OMEGA_DRESSED_STEP", "0") or 0.0) > 0.0:
+        with np.load(up_path) as zu, np.load(down_path) as zd:
+            s0u = float(zu["sigma0"]) if "sigma0" in zu.files else 0.0
+            s0d = float(zd["sigma0"]) if "sigma0" in zd.files else 0.0
+        _DRESSED_EDGE = float(mu_up) - float(mu_dn) - s0u - s0d
+        print(f"[impi] OMEGA_DRESSED_STEP {os.environ['OMEGA_DRESSED_STEP']}: blocco uniforme attorno a W_d = "
+              f"{_DRESSED_EDGE:.2f} (LO {os.environ.get('OMEGA_DRESSED_LO', '-10')}, HI {os.environ.get('OMEGA_DRESSED_HI', '30')}; "
+              f"sigma0 up {s0u:+.4g}, down {s0d:+.4g})", flush=True)
     up_a_convention = load_cube_a_convention(up_path)
     down_a_convention = load_cube_a_convention(down_path)
     up_cube_model, up_cube_eta = load_cube_model_eta(up_path)

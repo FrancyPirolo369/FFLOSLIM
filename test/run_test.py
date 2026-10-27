@@ -331,6 +331,11 @@ CONFIG = [
     ("omega-pauli-step", 0.0,    "impi_table: blocco uniforme di nodi Omega su |Omega| <= |mu_up - mu_dn| + 0.1 con questo "
                                  "passo (env OMEGA_PAULI_STEP), dove i bordi della finestra di Pauli delle righe Q < qff "
                                  "scorrono: riduce l'errore della KK a Q piccolo (gara qff / Q ~ 0, ramo pBCS).  0 = spento"),
+    ("omega-dressed-step", 0.0,  "impi_table: blocco uniforme di nodi Omega con questo passo su [W_d - 10, W_d + 30], "
+                                 "W_d = mu_up - mu_dn - sigma0_up - sigma0_dn dalle cube (env OMEGA_DRESSED_STEP): ad alta P "
+                                 "il continuo vestito si accende con un gradino a ~|sigma0_dn| + 4 che si sposta con sigma0; "
+                                 "se cade in un buco della griglia (0.97 it8: nessun nodo in 106-109) il disco Q < qff "
+                                 "sbaglia fino a 3e-4.  0.1: disco entro 1e-5 dall'esatto (2026-10-27).  0 = spento"),
     ("sigma0-mode", "fermi",     "density --sigma0-mode-up/down: fermi (sigma0 = ReSigma(kF, 0): superficie di Fermi al "
                                  "kF libero, mu fisso) oppure density (spostamento costante scelto perche' n = "
                                  "(1 -+ P)/2, cioe' mu aggiustato a ogni iterazione).  density serve nel ramo pBCS ad "
@@ -615,6 +620,8 @@ def main(argv=None):
     env["SIGMA_PN_Q_GL_N"] = str(cfg["q_gl_n"])
     if cfg["omega_pauli_step"] > 0:
         env["OMEGA_PAULI_STEP"] = f"{cfg['omega_pauli_step']:g}"
+    if cfg["omega_dressed_step"] > 0:
+        env["OMEGA_DRESSED_STEP"] = f"{cfg['omega_dressed_step']:g}"
     if cfg["impi_p_graded_min"] > 0:
         env["IMPI_P_GRADED_MIN"] = f"{cfg['impi_p_graded_min']:g}"
     if cfg["coherent_graded_min"] > 0:
