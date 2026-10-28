@@ -17,6 +17,11 @@
 #   - --omega-dressed-step 0.1 (27 ott): nodi Omega passo 0.1 attorno alla soglia del continuo vestito (|sigma0_dn| + 4,
 #     si sposta con sigma0).  Senza, il gradino della bolla li' cade a caso fra nodi distanti 2.4-4: 0.97 it8 aveva il
 #     disco storto di 3-28e-5 contro l'esatto, con il blocco entro 1.1e-5 (3.8 a qff); 0.95/0.98 a posto solo per caso.
+#   - --sigma-tail-2d, --w-update-min -400, --sigma-nomega 296 (28 ott): nessun valore di Sigma copiato dalla cuba
+#     precedente.  Oltre 396 la riga continua con la forma 2D del continuo vestito fittata sulla parte fresca (a 396
+#     ImSigma vale ancora ~-1.1, la coda 1/ln^2 comincia a ~1e6) e la KK prende la coda fino a infinito; il lato
+#     negativo e' calcolato fino a -400 (prima copiato sotto -216: fino a 2e-2 sul maggioritario), zero oltre.
+#     0.98 it8: sigma0_dn -1.17, un passo g +0.0004; 296 nodi = stessa densita' di prima sulla finestra piu' larga.
 # Da validare: Lambda 10 a P bassa (passo sul cluster contro la ricetta del 22 ottobre).
 # Solo bash (sul login di ophfe1 non c'e' python).  Niente virgole (sbatch --export taglia ARGS alla prima virgola).
 
@@ -24,7 +29,7 @@ RICETTA="--alpha 0.4 --delta 1e-06 --thouless-q-mode disk-max --q-pin-cluster 0.
 --k-update-max 8 --high-k-sigma pair-contact --contact-tail --high-k-internal-sigma0 --high-k-dress translate \
 --pintmax 12 --core-n 64 --sigma-nk 18 --sigma-k-kf-offsets 0.01:0.03:0.1:0.3:0.6 --sigma-omega-dense-w 0.06 \
 --sigma-omega-ir 0.001 --sigma-cell-window --sigma-omega-union --sigma-ring-eps-core 0.002 --sigma-eps-ir 1e-07 \
---sigma-nomega 289 --w-update-max 400 \
+--sigma-nomega 296 --w-update-min -400 --w-update-max 400 --sigma-tail-2d \
 --cube-eta 1e-05 --w-base-ir 1e-06 --pole-all-roots --pair-pole-deposit \
 --bubble-lambda 10 --omega-tail-max 420 --omega-dressed-step 0.1 \
 --p-nodes 181 --p-feature-width 0.08 --p-feature-nodes 32 --p-feature-mode kf_only --impi-p-graded-min 1e-06 \
