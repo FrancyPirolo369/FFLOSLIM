@@ -1474,6 +1474,89 @@ def dress_high_k_translate(full_im, k, w_base, k_update_max, mass):
     return full_im
 
 
+def _tail2d(w, C, T, E):
+    """Continuo 2D vestito: -C pi^2 / (ln^2((w - T)/E) + pi^2) (A_pair = 8 pi/(ln^2 + pi^2) sopra soglia per il mare)."""
+    x = np.maximum(np.asarray(w, dtype=float) - T, 1.0e-12)
+    return -C * np.pi ** 2 / (np.log(x / E) ** 2 + np.pi ** 2)
+
+
+def sigma_tail_2d_extend(full_im, k, w_base, k_update_max, w_update_min, w_update_max):
+    """Righe ricalcolate (k < k_update_max) anche fuori dalla finestra (2026-10-28, opt-in --sigma-tail-2d).
+
+    Fuori da [w_update_min, w_update_max] le righe tenevano la ImSigma della cuba precedente (in pratica del seme) e
+    oltre +-630 zero.  Ad alta P a w_update_max = 396 ImSigma vale ancora ~-1.1 e NON e' asintotica: sopra la soglia
+    del continuo vestito A_pair = 8 pi/(ln^2((Omega - Omega_th)/E_B) + pi^2) (verificata entro 0.1% sulla tabella
+    0.98 it8) e ImSigma ne e' la copia vista dal mare del partner; la coda 1/ln^2 comincia solo a w ~ 1e6.  Qui:
+      - lato w > w_update_max: forma 2D fittata riga per riga sulla parte fresca [T + 50, w_update_max], T = minimo di
+        |ImSigma| (la buca alla soglia).  Forza bruta 0.98 it8 a kF_dn: forma entro 0.02 fra 150 e 390; fittata su
+        150-300 prevede 320-396 entro 2%.  Righe con |ImSigma(w_update_max)| < 1e-3: zero; fit con scarto rms > 5%:
+        stessa forma attaccata al bordo (T = w_update_max/4, E = w_update_max/5);
+      - lato w < w_update_min: zero (la coda di buca delle righe k <= 8 sta sopra -(E_B + k^2)); il valore fresco al
+        bordo va nel log.
+    Ritorna (full_im, parametri (C, T, E) o None per riga, max |ImSigma| fresca al bordo basso)."""
+    from scipy.optimize import curve_fit
+
+    full_im = np.array(full_im, dtype=float, copy=True)
+    w = np.asarray(w_base, dtype=float)
+    params = [None] * len(k)
+    hi = w > float(w_update_max) + 1.0e-12
+    lo = w < float(w_update_min) - 1.0e-12
+    edge_lo = 0.0
+    for i in np.flatnonzero(np.asarray(k) < float(k_update_max) - 1.0e-12):
+        row = full_im[i]
+        edge_lo = max(edge_lo, abs(float(np.interp(float(w_update_min), w, row))))
+        row[lo] = 0.0
+        edge = float(np.interp(float(w_update_max), w, row))
+        if abs(edge) < 1.0e-3:
+            row[hi] = 0.0
+            continue
+        win = (w > 30.0) & (w < float(w_update_max) - 60.0)
+        T = float(w[win][np.argmin(np.abs(row[win]))]) if win.any() else 0.25 * float(w_update_max)
+        m = (w >= T + 50.0) & (w <= float(w_update_max) + 1.0e-12)
+        par = None
+        if m.sum() >= 6:
+            try:
+                (C, E), _ = curve_fit(lambda x, C, E: _tail2d(x, C, T, E), w[m], row[m], p0=(abs(edge) * 1.2, 80.0),
+                                      bounds=([0.0, 1.0], [1.0e3, 1.0e4]), maxfev=20000)
+                rms = np.sqrt(np.mean((_tail2d(w[m], C, T, E) - row[m]) ** 2)) / max(np.abs(row[m]).max(), 1.0e-12)
+                if rms < 0.05:
+                    par = (float(C), T, float(E))
+            except RuntimeError:
+                par = None
+        if par is None:
+            T, E = 0.25 * float(w_update_max), 0.2 * float(w_update_max)
+            par = (-edge / (np.pi ** 2 / (np.log((float(w_update_max) - T) / E) ** 2 + np.pi ** 2)), T, E)
+        row[hi] = _tail2d(w[hi], *par)
+        params[i] = par
+    return full_im, params, edge_lo
+
+
+def sigma_tail_2d_kk(k, w_base, params, k_update_max, mass, w_inf=1.0e12, n_fine=6000):
+    """KK della coda 2D oltre l'ultimo nodo di w_base fino a w_inf (2026-10-28, --sigma-tail-2d), da SOMMARE alla KK
+    della riga su w_base: (1/pi) int_{w_max}^{inf} ImSigma_M(w')/(w' - w) dw' nei nodi w < w_max (regolare: niente
+    valore principale), ultimo nodo copiato dal penultimo.  Righe k >= k_update_max: coda dell'ultima riga aggiornata
+    traslata come in dress_high_k_translate (shift (k^2 - k_u^2)/m)."""
+    w = np.asarray(w_base, dtype=float)
+    k = np.asarray(k, dtype=float)
+    x = np.geomspace(w[-1], w_inf, n_fine)
+    t = w[:-1]
+    out = np.zeros((k.size, w.size))
+    below = np.flatnonzero(k < float(k_update_max) - 1.0e-12)
+    iu = int(below[-1]) if below.size else -1
+    for i in range(k.size):
+        if k[i] < float(k_update_max) - 1.0e-12:
+            par, shift = params[i], 0.0
+        else:
+            par = params[iu] if iu >= 0 else None
+            shift = (k[i] ** 2 - k[iu] ** 2) / float(mass) if iu >= 0 else 0.0
+        if par is None:
+            continue
+        f = _tail2d(x - shift, *par)
+        out[i, :-1] = np.trapezoid(f[None, :] / (x[None, :] - t[:, None]), x, axis=1) / np.pi
+        out[i, -1] = out[i, -2]
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--impi", type=Path, default=DEFAULT_IMPI)
@@ -1588,6 +1671,10 @@ def main() -> None:
     parser.add_argument("--pair-pole-deposit", action="store_true",
                         help="2026-10-21: poli molli di A_pair piu' stretti del passo in Omega integrati col peso esatto "
                              "Z = 1/|dRe/dOmega| (pair_pole_deposit) invece che campionati sui nodi.  Spento di default")
+    parser.add_argument("--sigma-tail-2d", action="store_true",
+                        help="2026-10-28: righe di Sigma ricalcolate continuate fuori dalla finestra con la forma 2D del "
+                             "continuo vestito fittata sulla parte fresca (niente valori della cuba precedente), zero sotto "
+                             "w_update_min, e KK con la coda analitica fino a infinito (sigma_tail_2d_extend / _kk)")
     parser.add_argument("--k-update-max", type=float, default=np.nan)
     parser.add_argument(
         "--allow-partial-q-support",
@@ -1997,6 +2084,14 @@ def main() -> None:
                 -pair_delta2 * float(args.high_k_contact_eta)
                 / (x * x + float(args.high_k_contact_eta) ** 2)
             )
+        tail2d_params = None
+        if args.sigma_tail_2d:
+            # prima della traslazione: le righe k > k_update_max ereditano la coda della riga di bordo gia' continuata
+            full_im, tail2d_params, _edge_lo = sigma_tail_2d_extend(
+                full_im, k, w_base, k_update_max, float(args.w_update_min), float(args.w_update_max))
+            _fit = sum(1 for p_ in tail2d_params if p_ is not None)
+            print(f"[density-clean] sigma-tail-2d {spin}: {_fit} righe con coda 2D oltre w = {float(args.w_update_max):g}, "
+                  f"zero sotto {float(args.w_update_min):g} (|ImSigma| fresca al bordo basso max {_edge_lo:.2e})", flush=True)
         if args.high_k_dress == "translate":
             full_im = dress_high_k_translate(full_im, k, w_base, k_update_max, mass)
         full_im = np.minimum(full_im, 0.0)
@@ -2257,6 +2352,14 @@ def main() -> None:
             full_re = np.asarray(
                 [kk_re_pv_linear(w_base, row) for row in full_im], dtype=float
             )
+        if tail2d_params is not None:
+            if sigma_kk_mode != "legacy":
+                raise ValueError("--sigma-tail-2d vale solo con SIGMA_KK_MODE=legacy")
+            _tail_re = sigma_tail_2d_kk(k, w_base, tail2d_params, k_update_max, mass)
+            full_re = full_re + _tail_re
+            print(f"[density-clean] sigma-tail-2d {spin}: KK della coda oltre w = {float(w_base[-1]):g} su ReSigma(k, 0) "
+                  f"da {_tail_re[:, int(np.argmin(np.abs(w_base)))].min():+.3f} a "
+                  f"{_tail_re[:, int(np.argmin(np.abs(w_base)))].max():+.3f}", flush=True)
         fresh[spin] = (full_re, full_im)
 
     for spin in ("up", "down"):

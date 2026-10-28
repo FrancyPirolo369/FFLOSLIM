@@ -244,6 +244,9 @@ CONFIG = [
                                  "dispersione, invece della riga larga eta che la bolla campiona a caso ad alta energia"),
     ("pair-pole-deposit", False, "density --pair-pole-deposit (2026-10-21): poli molli di A_pair piu' stretti del passo "
                                  "in Omega con il peso esatto Z = 1/|dRe/dOmega| depositato sui due nodi vicini"),
+    ("sigma-tail-2d", False,     "density --sigma-tail-2d (2026-10-28): righe di Sigma ricalcolate continuate oltre "
+                                 "w_update_max con la forma 2D del continuo vestito fittata sulla parte fresca (niente valori "
+                                 "della cuba precedente), zero sotto w_update_min, KK con la coda analitica fino a infinito"),
     ("bubble-bound-stop", 0.0,   "rivelatore (2026-10-21): ogni iterazione scrive nel loop.log le celle con "
                                  "ImPi_num < -1/8 (1 + 5%) a Omega > 20 dentro la finestra del taper (righe del disco "
                                  "e oltre, fino alla guardia UV).  Se > 0, ferma la run quando la peggiore scende sotto "
@@ -930,6 +933,8 @@ def main(argv=None):
             cmd += ["--high-k-dress", cfg["high_k_dress"]]
         if cfg["pair_pole_deposit"]:
             cmd.append("--pair-pole-deposit")
+        if cfg["sigma_tail_2d"]:
+            cmd.append("--sigma-tail-2d")
         if cfg["contact_tail"]:
             cmd.append("--density-contact-tail")
         if cfg["high_k_internal_sigma0"]:
