@@ -488,6 +488,10 @@ def main() -> None:
                 analytic = np.zeros((q.size, omega.size))
             else:
                 analytic = np.asarray(list(pool.map(_cv_work, q.tolist(), chunksize=1)))
+                # IMPI_SUB_OMEGA_MIN (2026-11-02): sotto la soglia la griglia ha integrato A A da solo, niente A0 A0
+                _sub_min = float(os.environ.get("IMPI_SUB_OMEGA_MIN", "0") or 0.0)
+                if _sub_min > 0.0:
+                    analytic[:, np.abs(omega) < _sub_min] = 0.0
 
         residual = np.asarray(result["ImPi"], dtype=float)
         total = residual + analytic

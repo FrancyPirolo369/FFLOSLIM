@@ -653,9 +653,7 @@ def _im_sigma_row_pair_native_quad_vec(
 
 def _pair_native_row_dispatch(w_axis_target: np.ndarray, **kwargs) -> np.ndarray:
     mode = str(os.environ.get("SIGMA_PN_ANGLE_MODE", "legacy")).strip().lower()
-    if mode == "quad_vec":
-        kwargs.pop("qp_tab", None)
-        return _im_sigma_row_pair_native_quad_vec(w_axis_target, **kwargs)
+
     return _im_sigma_row_pair_native(w_axis_target, **kwargs)
 
 
@@ -2049,11 +2047,11 @@ def main() -> None:
             pair_q=q,
             pair_omega=omega_pair,
             pair_a=a_pair,
-            k_target=k[k_mask],
+            k_target=k[k_mask], #### k fernionico esterno
             omega_target=w_eval,
             physics=physics,
             qff=pair_q_selected,
-            sigma_nk=int(args.sigma_nk),
+            sigma_nk=int(args.sigma_nk), ### numero punti k fermionici interni all'integrale
             sigma_k_feature_fraction=float(args.sigma_k_feature_fraction),
             sigma_k_kf_offsets=tuple(float(x) for x in re.split(r"[,:]", str(args.sigma_k_kf_offsets)) if x.strip()),
             n_theta=int(args.n_theta),

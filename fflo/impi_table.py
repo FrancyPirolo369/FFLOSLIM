@@ -93,19 +93,21 @@ def _compute_inline_control_scan(
     medium_raw = np.zeros(omega.size, dtype=float)
     support_accum = 0.0
 
+    sub_min = _sub_omega_min()
     for io, omega_value in enumerate(omega):
+        sub = abs(float(omega_value)) >= sub_min
         if eps_window_only:
             lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
             j0 = max(0, int(np.searchsorted(eps_grid, lo, side="left")) - 1)
             j1 = min(eps_grid.size, int(np.searchsorted(eps_grid, hi, side="right")) + 1)
             eps_use = eps_grid[j0:j1]
             full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_use)
-            control_down, _ = control_slice_provider(int(io), float(omega_value), eps_use)
+            control_down = control_slice_provider(int(io), float(omega_value), eps_use)[0] if sub else 0.0
             aup_use, cup_use = aup_full[:, j0:j1], cup_full[:, j0:j1]
         else:
             eps_use = eps_grid
             full_down, full_support = full_slice_provider(int(io), float(omega_value))
-            control_down, _ = control_slice_provider(int(io), float(omega_value))
+            control_down = control_slice_provider(int(io), float(omega_value))[0] if sub else 0.0
             aup_use, cup_use = aup_full, cup_full
         product_residual = (
             aup_use * np.asarray(full_down, dtype=float)
@@ -137,6 +139,18 @@ def _compute_inline_control_scan(
         ),
         support_accum / max(1, omega.size),
     )
+
+
+def _sub_omega_min() -> float:
+    """Soglia della sottrazione A0 (2026-11-02): A_up A_dn - A0_up A0_dn solo per |Omega| >= IMPI_SUB_OMEGA_MIN, sotto
+    A_up A_dn da solo (pairbuild non aggiunge li' la parte analitica).  IMPI_NO_SUB=1 = nessuna sottrazione (soglia
+    infinita); IMPI_SUB_OMEGA_MIN assente o 0 = sottrazione ovunque (come prima).  Banco 0.90 it16 contro la Thouless
+    esatta: vicino a kF le A0 sono piu' strette della A vera e la loro quadratura mette una gobba lineare in Q
+    (+4.7e-5 a 0.0345 qff); la sottrazione serve solo nel continuo vestito (Omega 100-130, rami nudi stretti).  Soglia
+    10 o 30: stesso risultato (fra Omega 3 e 60 le due bolle coincidono)."""
+    if os.environ.get("IMPI_NO_SUB", "0") == "1":
+        return float("inf")
+    return float(os.environ.get("IMPI_SUB_OMEGA_MIN", "0") or 0.0)
 
 
 def _union_extra_nodes(eps_grid: np.ndarray, core: np.ndarray, omega: float) -> np.ndarray:
@@ -189,7 +203,7 @@ def _compute_inline_control_scan_union(
     # partner, unione eps, reticoli); A0 non si valuta piu' qui e pairbuild non aggiunge la parte analitica.  Banco 22 ott
     # sulla cuba 0.85 cv it12 contro la Thouless esatta: forma del disco uguale o migliore, costo ~2.3x minore
     # (out/report_20261022/bench_sub/).
-    no_sub = os.environ.get("IMPI_NO_SUB", "0") == "1"
+    sub_min = _sub_omega_min()
     for io, omega_value in enumerate(omega):
         extra = _union_extra_nodes(eps_grid, core, float(omega_value))
         if extra.size:
@@ -207,7 +221,7 @@ def _compute_inline_control_scan_union(
             j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
             eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
         full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_o)
-        if no_sub:
+        if abs(float(omega_value)) < sub_min:
             product_residual = aup_o * np.asarray(full_down, dtype=float)
         else:
             control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)

@@ -362,6 +362,9 @@ CONFIG = [
     ("impi-no-sub", False,       "env IMPI_NO_SUB=1 per pairbuild: bolla senza la sottrazione A0 (griglia[A A] sugli stessi nodi, "
                                  "niente parte analitica).  Banco 22 ott a 0.85: forma del disco uguale o migliore contro "
                                  "l'esatto, ~2.3x piu' veloce (2026-10-26)"),
+    ("impi-sub-omega-min", 0.0, "env IMPI_SUB_OMEGA_MIN per pairbuild: sottrazione A0 della bolla solo per |Omega| >= "
+                                 "questo valore, A A da solo sotto (2026-11-02, banco 0.90: vicino a kF la sottrazione mette "
+                                 "una gobba lineare in Q, serve solo nel continuo vestito).  0 = ovunque"),
     ("sigma-eps-ir", 0.0,        "env SIGMA_PN_EPS_IR per density: nodi in eps geometrici da +-valore al passo del nucleo (10 per "
                                  "decade) nella media del partner di Sigma.  Contro la forza bruta (26 ott): ImSigma a |w| < 4e-3 "
                                  "sbagliata del 20-90% a 0.98 e fino al 57% a 0.85 senza, 1-6% con 1e-7.  0 = spento"),
@@ -651,6 +654,8 @@ def main(argv=None):
         env["SIGMA_PN_RING_EPS_CORE"] = f"{cfg['sigma_ring_eps_core']:g}"
     if cfg["impi_no_sub"]:
         env["IMPI_NO_SUB"] = "1"
+    if cfg["impi_sub_omega_min"] > 0.0:
+        env["IMPI_SUB_OMEGA_MIN"] = f"{cfg['impi_sub_omega_min']:g}"
     if cfg["sigma_eps_ir"] > 0.0:
         env["SIGMA_PN_EPS_IR"] = f"{cfg['sigma_eps_ir']:g}"
     if cfg["coherent_k_graded_n"] > 0:
