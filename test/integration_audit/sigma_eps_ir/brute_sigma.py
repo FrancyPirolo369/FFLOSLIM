@@ -30,7 +30,8 @@ def setup(run, it, spin, k):
     c = load_seed(Path(glob.glob(os.path.join("out/cluster", run, f"iter{it - 1:03d}", "next_cubes",
                                               f"A_komega_spin{partner}_iter*.npz"))[0]))
     _C.update(kc=np.asarray(c["k"]), wc=np.asarray(c["w"]), res=np.asarray(c["res"]), ims=np.asarray(c["ims"]),
-              s0=float(c["sigma0"]), mu=float(c["mu_up"] if partner == "up" else c["mu_dn"]), eta=float(c["eta"]),
+              s0=float(c["sigma0"]), mu=float(c["mu_up"] if partner == "up" else c["mu_dn"]),
+              eta=float(os.environ.get("BRUTE_ETA", c["eta"])),
               k=float(k), cache={})
 
 

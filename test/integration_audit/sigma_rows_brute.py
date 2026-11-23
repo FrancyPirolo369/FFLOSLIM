@@ -61,10 +61,18 @@ def one_k(run, it, spin, k, targets, workers, pr, cube):
         seg = np.unique(np.concatenate(([lo, hi], wr[(wr > lo) & (wr < hi)], np.linspace(lo, hi, 801))))
         ap_seg = np.array([np.interp(seg, wr, a) for a in apq])
         t_seg = np.array([np.interp(seg - wt, eps, t) for t in T])
-        val = float(np.sum(-(1 / (4 * np.pi)) * qn * qw * np.trapezoid(ap_seg * t_seg, seg, axis=1)) * sg)
+        per_q = -(1 / (4 * np.pi)) * qn * qw * np.trapezoid(ap_seg * t_seg, seg, axis=1) * sg
+        val = float(np.sum(per_q))
         cub = float(np.interp(wt, np.asarray(cube["w"][ic]), np.asarray(cube["ImS"][ic])))
         out.append((wt, val, cub))
         print(f"   k {k:6.3f} (riga cuba {kc[ic]:.3f}) w {wt:+8.2f}: forza bruta {val:+11.4e}   cuba {cub:+11.4e}", flush=True)
+        if os.environ.get("QBANDS"):
+            # 3 nov: da quali Q viene ImSigma (bordi in unita' di qff = sqrt(mu_up) - sqrt(mu_dn))
+            qff = float(np.sqrt(float(cube["mu_up"])) - np.sqrt(float(cube["mu_dn"])))
+            edges = [float(x) for x in os.environ["QBANDS"].split(":")]
+            parts = [float(np.sum(per_q[(qn >= a * qff) & (qn < b * qff)])) for a, b in zip(edges[:-1], edges[1:])]
+            print("        bande Q/qff " + "  ".join(f"[{a:g},{b:g}): {100 * p / val:5.1f}%" for (a, b), p
+                                               in zip(zip(edges[:-1], edges[1:]), parts)), flush=True)
     return np.array(out), float(kc[ic])
 
 

@@ -226,6 +226,11 @@ CONFIG = [
                                  "(engine default is 8)"),
 
     # --- physics modes -----------------------------------------------------
+    ("sigma-anchor-qff", False,  "env SIGMA_ANCHOR_QFF=1 per density: ancore delle righe k di Sigma alla Q_FF teorica anche "
+                                 "col pin altrove (global-max a P bassa); le righe non cambiano quando il pin si sposta"),
+    ("eta-gamma", 0.002,         "pair_gamma --eta-gamma: allargamento del riferimento libero.  Il totale cambia poco "
+                                 "(da 0.002 a 2e-5: +1.56e-5 a Q_FF, P 0.20, 4 nov 2026) perche' la KK del residuo compensa, "
+                                 "ma con eta piccolo il nodo sulla soglia nuda fa un picco di una riga"),
     ("thouless-q-mode", "qff",   "where the Thouless condition is imposed: qff, "
                                  "disk-max (max of ReGamma^-1(Q,0) over the whole disk 0 < Q <= qff: no point "
                                  "of the disk can be supercritical; needed with a small delta, 2026-10-14), "
@@ -646,6 +651,8 @@ def main(argv=None):
         env["IMPI_PARTNER_TABLE"] = "1"
     if cfg["qp_branch_track"]:
         env["QP_BRANCH_TRACK"] = "1"
+    if cfg["sigma_anchor_qff"]:
+        env["SIGMA_ANCHOR_QFF"] = "1"
     if cfg["sigma_cell_window"]:
         env["SIGMA_PN_CELL_WINDOW"] = "1"
     if cfg["sigma_omega_union"]:
@@ -846,7 +853,7 @@ def main(argv=None):
                  "--no-plots", "--impi-table-path", fixed,
                  "--kk-pad", "0", "--kk-oversample", "1", "--kk-tail", "zero",
                  "--kk-tail-alpha", "nan", "--kk-max-n", "0",
-                 "--eta-gamma", "0.002", "--im-inv-sign-guard", cfg["im_sign_guard"],
+                 "--eta-gamma", f"{cfg['eta_gamma']:.15g}", "--im-inv-sign-guard", cfg["im_sign_guard"],
                  "--reference-mode", "proxy_residual",
                  "--qp-residual-mode", "cross_inc", "--qpqp-source", "auto",
                  "--qpqp-xi-cutoff", "0.015", "--qpqp-n-p", "5000",

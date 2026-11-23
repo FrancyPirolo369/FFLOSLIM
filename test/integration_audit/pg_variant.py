@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Rilancia solo pair_gamma (argomenti di produzione: ricetta univoca + EXTRA + opzioni in coda) su una tabella ImPi gia'
 fatta, per bisecare le opzioni che vivono solo in pair_gamma (taper, riferimento spostato da sigma0, complemento UV).
+Env ETA_GAMMA (default 0.002 come run_test) per provare l'allargamento del riferimento libero.
 Uso (dalla radice di SLIM): EXTRA="..." python3 test/integration_audit/pg_variant.py PAIRBUILD_DIR OUTDIR [opzioni run_test]"""
 import os
 import re
@@ -18,7 +19,7 @@ args = run_test.build_parser().parse_args(ricetta.replace("\\\n", " ").split() +
 cfg = {k: getattr(args, k) for k in run_test.DEFAULTS}
 pg = [sys.executable, "-m", "fflo.pair_gamma", "--no-plots", "--impi-table-path", os.path.join(src, "impi", "impi_table.npz"),
       "--kk-pad", "0", "--kk-oversample", "1", "--kk-tail", "zero", "--kk-tail-alpha", "nan", "--kk-max-n", "0",
-      "--eta-gamma", "0.002", "--im-inv-sign-guard", cfg["im_sign_guard"], "--reference-mode", "proxy_residual",
+      "--eta-gamma", os.environ.get("ETA_GAMMA", "0.002"), "--im-inv-sign-guard", cfg["im_sign_guard"], "--reference-mode", "proxy_residual",
       "--qp-residual-mode", "cross_inc", "--qpqp-source", "auto", "--qpqp-xi-cutoff", "0.015", "--qpqp-n-p", "5000",
       "--qpqp-n-phi", "24", "--residual-omega-taper-start", "0", "--residual-omega-taper-stop", f"{cfg['taper_stop']:g}",
       "--residual-omega-taper-mode", cfg["taper_mode"], "--out-dir", os.path.join(outdir, "pair")]

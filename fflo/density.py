@@ -1849,7 +1849,8 @@ def main() -> None:
             # contiene sia Q = 0 sia l'anello FFLO, oltre non c'e' fisica.  2026-09-29: una
             # sola riga rotta nella coda UV della tabella (Q = 11.6 e 15.8, ReGamma^-1 ~ 0
             # contro -0.21 delle vicine) era diventata il massimo e si era presa il pin.
-            q_window = q_native <= 2.0 * qff
+            # La riga Q = 0 esatta e' esclusa come in disk-max (integrale angolare degenere nella bolla a griglia).
+            q_window = (q_native > 1.0e-9) & (q_native <= 2.0 * qff)
             iq = int(np.nanargmax(np.where(q_window, re_inv_native[:, iw], -np.inf)))
         elif args.thouless_q_mode == "disk-max":
             # 2026-10-14: massimo di ReGamma^-1(Q, 0) su tutto il disco 0 < Q <= qff, mai oltre qff (in 2D i
@@ -2050,7 +2051,9 @@ def main() -> None:
             k_target=k[k_mask], #### k fernionico esterno
             omega_target=w_eval,
             physics=physics,
-            qff=pair_q_selected,
+            # SIGMA_ANCHOR_QFF=1 (4 nov 2026): ancore delle righe k alla Q_FF teorica anche se il pin sta altrove: col pin
+            # sul massimo oltre Q_FF altrimenti 3-7 righe su 28 cambiano appena il pin si sposta (P 0.20-0.40).
+            qff=(float(qff) if os.environ.get("SIGMA_ANCHOR_QFF", "0") == "1" else pair_q_selected),
             sigma_nk=int(args.sigma_nk), ### numero punti k fermionici interni all'integrale
             sigma_k_feature_fraction=float(args.sigma_k_feature_fraction),
             sigma_k_kf_offsets=tuple(float(x) for x in re.split(r"[,:]", str(args.sigma_k_kf_offsets)) if x.strip()),

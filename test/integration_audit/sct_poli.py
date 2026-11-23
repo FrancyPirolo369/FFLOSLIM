@@ -673,7 +673,39 @@ def passo(tu, td, P, pin):
         y = tab[:, j] + rq
         ginv[:, j] = PchipInterpolator(q, y.real)(qm) + 1j * PchipInterpolator(q, y.imag)(qm) - rm
     ginv[:, 0] = ginv[:, 0].real + 1e-14j
-    ginv = ginv - ref - m.DELTA
+    # riferimento libero (serve a g): spostato qui perche' con G_FISSO fissa il livello di Gamma^-1
+    fr = 0.0
+    for (w,) in m.nodi_w(0.0):
+        fr += np.trapezoid(hbes(-(mu + 1j * w), -(md - 1j * w), qff), w)
+    fr = float((fr / (4 * np.pi ** 2)).real)
+    s0 = sr.chi_libero(P) if P <= 0.8 else fr - np.log(2 * m.WMAX) / (8 * np.pi)
+    g_stato = sr.g_di(ref + m.DELTA - fr + s0)             # il g a cui QUESTO stato sarebbe critico (pin sul massimo)
+    g_fisso = os.environ.get("G_FISSO")
+    if g_fisso is not None:
+        # ACCOPPIAMENTO FISSATO (13 nov), parametrizzato con la distanza dalla criticita'.
+        # Gamma^-1 = Pi - max Pi - d con d > 0 SEMPRE (come la linea critica, ma con d al posto di delta), e d si aggiusta a ogni passo
+        # in ln d finche' il g dello stato, g(d) = g_di(max Pi + d - fr + s0), arriva al g fissato.  A convergenza Gamma^-1 = Pi - livello(g):
+        # e' esattamente la soluzione ad accoppiamento fissato, non un'approssimazione.
+        # Perche' non fissare direttamente il livello: vicino alla linea max Pi cresce come ln(1/d) al calare di d (Sigma da coppie quasi
+        # critiche), quindi l'iterazione su d = livello - max Pi ha guadagno ~ 1/d > 1 e scavalca lo zero (prova su Leonardo: P .41,
+        # distanza +1.7e-4 al primo passo, -3.5e-2 al quinto, stato distrutto).  In ln d il passo e' limitato (fattore G_DPASSO) e d non
+        # puo' diventare negativo: e' la variabile instabile tenuta in mano, come fa il pin sulla linea.
+        gt = float(g_fisso)
+        d_lib = -(gt + 0.5 * np.log(2.0)) / (4 * np.pi) + fr - s0 - float(p0[imax])     # d che darebbe g fissato su QUESTO Pi
+        dmin, dmax = float(os.environ.get("G_DMIN", "1e-7")), float(os.environ.get("G_DMAX", "0.3"))
+        fat = float(os.environ.get("G_DPASSO", "3.0"))
+        d_prima = _P.get("d_gfisso")
+        if d_prima is None:                                  # primo passo: d del livello se positivo, altrimenti il minimo
+            distanza = float(np.clip(d_lib, dmin, dmax))
+        else:                                               # passo successivo: verso d_lib, al piu' di un fattore fat in ln d
+            bersaglio = max(d_lib, d_prima / fat)
+            distanza = float(np.clip(np.exp(np.clip(np.log(bersaglio / d_prima), -np.log(fat), np.log(fat))) * d_prima, dmin, dmax))
+        _P["d_gfisso"] = distanza
+        g_stato = sr.g_di(float(p0[imax]) + distanza - fr + s0)
+        ginv = ginv - float(p0[imax]) - distanza
+    else:
+        distanza = m.DELTA
+        ginv = ginv - ref - m.DELTA
     om_ = np.concatenate(([0.01 * m.OMG[1]], m.OMG[1:]))
     a0 = np.maximum(qm * qm / 2 - (mu + md) + sh, amin)
     _P.update(qm=qm, ginv=ginv, lx=np.log(om_), om_=om_, a0=a0, jc=int(np.searchsorted(om_, oc)),
@@ -711,23 +743,49 @@ def passo(tu, td, P, pin):
         out[s] = o
     info = dict(cupola=1e5 * (float(p0[imax]) - pff), xtop=float(qm[imax]) / qff, xs=qm / qff, p0=1e5 * (p0 - pff),
                 tempi=(t1 - t0, 0.0, time.time() - t1), lam=(su.lam0, sd.lam0))
-    zero_f = lambda w_: np.zeros_like(w_, dtype=complex)
-    fr = 0.0
-    for (w,) in m.nodi_w(0.0):
-        fr += np.trapezoid(hbes(-(mu + 1j * w), -(md - 1j * w), qff), w)
-    fr = float((fr / (4 * np.pi ** 2)).real)
-    s0 = sr.chi_libero(P) if P <= 0.8 else fr - np.log(2 * m.WMAX) / (8 * np.pi)
-    info["g"] = sr.g_di(ref + m.DELTA - fr + s0)
+    info["g"] = g_stato                                   # con G_FISSO: il g di questo passo, tende al g fissato
+    info.update(g_stato=g_stato, distanza=distanza)
     return out["up"], out["dn"], info
 
 
+W_ZETA = (1e-6, 1e-4, 1e-2)
+
+
+def zeta_massa(su, sd):
+    """Residuo di quasiparticella e massa efficace a kF dallo stato, per specie.
+    G = 1/(iw - x - D), x = k^2 - kF^2.  A kF: D(kF, iw) ~ -i w (1/Z - 1), quindi Z(w) = 1/(1 - Im D(kF, iw)/w): in un liquido di Fermi
+    non dipende da w per w -> 0; vicino alla criticita' (smorzamento ~ |w|^(2/3)) scende con w, per questo si da' a tre w.
+    Massa: energia di quasiparticella E = Z (1 + lambda0) x, lambda0 = d Re D(k, 0)/dx a kF, quindi m*/m = 1/(Z (1 + lambda0))."""
+    pezzi = []
+    for nome, st in (("up", su), ("dn", sd)):
+        w = np.array(W_ZETA)
+        Z = 1.0 / (1.0 - st.Dl(w).imag / w)
+        pezzi.append(f"{nome} " + "/".join(f"{x:.4g}" for x in Z) + f" m* {1.0 / (Z[0] * (1.0 + st.lam0)):.4g}")
+    return "Z(w 1e-6,1e-4,1e-2) " + " ".join(pezzi)
+
+
 def main():
+    sys.modules.setdefault("sct_poli", sys.modules[__name__])        # occupazione.py importa sct_poli: deve trovare QUESTO modulo (_P)
     P, pin, n, tag = float(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
     ku, kd = np.sqrt(1 + P), np.sqrt(1 - P)
     os.makedirs(m.OUT, exist_ok=True)
-    z = np.load(sys.argv[5])
-    tu, td = sr.riporta(z["wt"], z["ku"], z["du"], z["d0u"], ku), sr.riporta(z["wt"], z["kd"], z["dd"], z["d0d"], kd)
-    print(f"ripresa da {sys.argv[5]}", flush=True)
+    if sys.argv[5] == "lorentz":
+        # 18 nov 2026: seme di Lorentziane a larghezza costante SEME_ETA (D = -i eta, parte reale nulla), niente storia: per gli stati
+        # normali a distanza fissata (DELTA = d >> 1e-6 col pin sul massimo: a convergenza e' la soluzione normale al g che esce)
+        eta = float(os.environ.get("SEME_ETA", "0.05"))
+        tu = sr.locale(sr.griglia_k(ku), eta * np.ones(WT.size), 0 * WT)
+        td = sr.locale(sr.griglia_k(kd), eta * np.ones(WT.size), 0 * WT)
+        z = {}
+        print(f"seme: Lorentziane di larghezza {eta:g}", flush=True)
+    else:
+        z = np.load(sys.argv[5])
+        tu, td = sr.riporta(z["wt"], z["ku"], z["du"], z["d0u"], ku), sr.riporta(z["wt"], z["kd"], z["dd"], z["d0d"], kd)
+        print(f"ripresa da {sys.argv[5]}", flush=True)
+    # accoppiamento fissato: si riprende la distanza dalla criticita' solo se la storia e' della stessa g (non da uno stato critico)
+    if os.environ.get("G_FISSO") is not None and "d_gfisso" in getattr(z, "files", ()) and np.isfinite(z["d_gfisso"]) \
+            and abs(float(z["g_fisso"]) - float(os.environ["G_FISSO"])) < 1e-9:
+        _P["d_gfisso"] = float(z["d_gfisso"])
+        print(f"    G_FISSO: distanza ripresa {_P['d_gfisso']:.3e}", flush=True)
     tol, tol_g = float(os.environ.get("STOP_TOL", "0")), float(os.environ.get("STOP_G", "0"))
     g_prima, aa = None, None
     if int(os.environ.get("AA_M", "0")) > 0:
@@ -740,13 +798,22 @@ def main():
         dn_u, dn_d = densita(su_o, kmax=ou["k"][-1]), densita(sd_o, kmax=od["k"][-1])
         nu_, nd_ = dn_u[0], dn_d[0]
         kc, tan = coda_tan(su_o, sd_o, dn_u, dn_d)
-        print(f"[{tag} it{it}] cupola {info['cupola']:.1f}e-5 a {info['xtop']:.4f} Q_FF, D {dentro:.4f} -> {fuori:.4f}, g ciclo {info['g']:+.5f}"
-              + (f" passo {info['g'] - g_prima:+.5f}" if g_prima is not None else "")
-              + f" | tempi Pi {info['tempi'][0]:.0f} Sigma {info['tempi'][2]:.0f} s | lambda0 {info['lam'][0]:+.3f} {info['lam'][1]:+.3f}"
-              + f" | n/lib (k <= kF+KR) up {nu_:.4f} dn {nd_:.4f} | W<0 up {ou['taglio']:.3f} dn {od['taglio']:.3f}"
-              + f" | Tan k_c {kc:.2f}: n/lib up {tan['up'][0]:.4f} dn {tan['dn'][0]:.4f} C up {tan['up'][1]:.4g} dn {tan['dn'][1]:.4g}"
-              + " R(0.75,1,1.25 k_c) up " + "/".join(f"{r:.4g}" for r in tan["up"][2]) + " dn " + "/".join(f"{r:.4g}" for r in tan["dn"][2]),
-              flush=True)
+        riga = (f"[{tag} it{it}] cupola {info['cupola']:.1f}e-5 a {info['xtop']:.4f} Q_FF, D {dentro:.4f} -> {fuori:.4f}, g ciclo {info['g']:+.5f}"
+                + (f" passo {info['g'] - g_prima:+.5f}" if g_prima is not None else "")
+                + f" | tempi Pi {info['tempi'][0]:.0f} Sigma {info['tempi'][2]:.0f} s | lambda0 {info['lam'][0]:+.3f} {info['lam'][1]:+.3f}"
+                + f" | n/lib (k <= kF+KR) up {nu_:.4f} dn {nd_:.4f} | W<0 up {ou['taglio']:.3f} dn {od['taglio']:.3f}"
+                + f" | Tan k_c {kc:.2f}: n/lib up {tan['up'][0]:.4f} dn {tan['dn'][0]:.4f} C up {tan['up'][1]:.4g} dn {tan['dn'][1]:.4g}"
+                + " R(0.75,1,1.25 k_c) up " + "/".join(f"{r:.4g}" for r in tan["up"][2]) + " dn " + "/".join(f"{r:.4g}" for r in tan["dn"][2]))
+        if os.environ.get("OCC_FEDELE", "0") == "1":
+            # occupazione fedele fino a OCC_KMAX (occupazione.py): G esterne = stato d'uscita, partner = stato d'ingresso (quello che
+            # entra in questa Sigma), Gamma = quella di questo passo (_P): e' la parte a tau < 0 della Sigma appena calcolata
+            try:
+                import occupazione as oc
+                riga += oc.riga_log(oc.densita_fedele(su_o, sd_o, _P["su"], _P["sd"], paralleli=True))
+            except Exception as e:                      # il conto dell'occupazione non deve mai fermare il ciclo
+                riga += f" | fedele: errore {type(e).__name__}: {e}"
+        riga += " | " + zeta_massa(su_o, sd_o) + f" | distanza {info['distanza']:.3e} g stato {info['g_stato']:+.5f}"
+        print(riga, flush=True)
         g_fermo = tol_g <= 0 or (g_prima is not None and abs(info["g"] - g_prima) < tol_g)
         g_prima = info["g"]
         if aa is None:
@@ -764,8 +831,10 @@ def main():
                     t[key] = v.real + 1j * np.minimum(v.imag, 0.0) if key == "d" else v
                     i += 2 * n_
         np.savez(f"{m.OUT}/{tag}.npz", wt=WT, ku=tu["k"], kd=td["k"], du=tu["d"], dd=td["d"], d0u=tu["d0"], d0d=td["d0"],
-                 xs=info["xs"], p0=info["p0"], cupola=info["cupola"], xtop=info["xtop"], k=it)
-        if tol > 0 and abs(fuori - dentro) < tol * dentro and g_fermo:
+                 xs=info["xs"], p0=info["p0"], cupola=info["cupola"], xtop=info["xtop"], k=it,
+                 d_gfisso=_P.get("d_gfisso", np.nan), g_fisso=float(os.environ.get("G_FISSO", "nan")))
+        g_arrivato = os.environ.get("G_FISSO") is None or abs(info["g"] - float(os.environ["G_FISSO"])) < float(os.environ.get("G_TOL", "2e-4"))
+        if tol > 0 and abs(fuori - dentro) < tol * dentro and g_fermo and g_arrivato:
             print(f"    convergenza: |D uscita - D ingresso| < {tol} D a it{it}", flush=True)
             break
 

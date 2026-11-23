@@ -1,3 +1,70 @@
+# Ricetta della linea critica
+
+## Ricetta della linea (5 novembre 2026)
+
+È la ricetta finale qui sotto con un solo cambio, uguale a ogni P: `--thouless-q-mode global-max`, massimo di
+ReΓ⁻¹(Q, 0) su 0 < Q ≤ 2 Q_FF, al posto di `disk-max`. La riga Q = 0 esatta resta esclusa. Si lancia con
+`test/launch_linea.sh`, funzione `ricetta_linea` in `test/ricetta.sh`.
+
+- **Perché:** per costruzione nessuna riga sta sopra il livello critico. Sulle righe con Γ⁻¹(Q, 0) > 0 Γ non è analitica
+  nel semipiano superiore (4 nov): la famiglia L6tT ne aveva 16-18, L6tM con questo pin 0. È anche la regola del ciclo
+  indipendente in Matsubara (`test/integration_audit/sct_radiale.py`), quindi i due algoritmi sono confrontabili.
+- **Cosa implica:** a P bassa il pin non è a Q_FF ma a 1.01-1.05 Q_FF. Con il pin a Q_FF il ciclo indipendente non trova
+  una soluzione valida (P = 0.20: cupola 132e-5, W < 0 tagliata sul 20% dei nodi). Ad alta P il pin cade sullo stesso
+  altopiano a Q ≈ 0 di `disk-max`.
+- **Da verificare:** ad alta P il ciclo in Matsubara corre via a P ≥ 0.85 con questa regola; la pipeline non è ancora
+  stata provata lì con questo pin. Nota vecchia (22 set, stato non FFLO a 0.65): `global-max` portò `n_down` a −80% in un
+  passo, quindi vanno guardati gap_down e contact nelle prime iterazioni.
+
+## Ricetta finale (3 novembre 2026)
+
+`test/ricetta.sh`: `ricetta_finale P` = la ricetta univoca qui sotto + due correzioni uguali a ogni P + un ramo in Λ
+scelto da P (soglia `P_SOGLIA = 0.45`); ogni opzione compare una volta sola. Lancio: `test/launch_finale.sh` (legge P dal
+nome della run sorgente, `P0p775_x` → 0.775). Verifica di un punto: `test/integration_audit/certifica.py`.
+
+| | ramo **basso**, P < 0.45 (FFLO) | ramo **alto**, P ≥ 0.45 |
+|---|---|---|
+| Λ della bolla, nodi p | 6, 181 | 13, 235 |
+| tabella in Ω | fino alla fine nuda (`--omega-tail-max 0`) | fino a 520 |
+| finestra e nodi ω di Σ | ±400, 296 | ±500, 370 |
+| sottrazione A0 | solo \|Ω\| ≥ 30 | solo \|Ω\| ≥ 30 |
+| pin di Thouless | massimo su 0 < Q ≤ Q_FF (`disk-max`): qui è Q_FF | idem: qui è il massimo dell'altopiano a Q ≈ 0 |
+
+Perché:
+- **`--impi-sub-omega-min 30`** (a ogni P). Vicino a kF la A0·A0 sulla griglia esce ~12% troppo grande (A0 più stretta
+  della A vera): gobba del disco a Q piccolo a 0.85/0.90, ~5% di celle con il segno sbagliato tagliate a 0.98. Sopra
+  Ω = 30 la sottrazione serve: ad alta P i rami nudi a Ω ≈ 100–130 sono stretti e senza sottrazione il residuo esce
+  30–40× più rugoso (0.98 esplodeva). Prova: disco della tabella it1 contro la Thouless esatta in Matsubara sulle stesse
+  cube a 0.30/0.90/0.98 (`test/integration_audit/verify_threshold.py`) e a 0.50, entro pochi 1e-5.
+- **`--thouless-q-mode disk-max`** (a ogni P). In 2D il Q critico è Q = 0 (pBCS) o Q = Q_FF (FFLO), e `disk-max` non va mai
+  oltre Q_FF. Ad alta P il disco attorno a Q = 0 è un altopiano piatto entro ~1e-5: il pin sta sul suo massimo, cioè Q ≈ 0
+  entro il rumore, e nessun punto del disco è sopracritico. **Non `qff-or-zero`**: pinna alla Q > 0 più piccola (le righe
+  attorno al pin la portano verso 0 a ogni iterazione) e lascia l'altopiano sopra il livello critico. Provato il 3 nov a
+  0.80: ReΓ⁻¹ +10–18 δ su Q < 0.18, peso di coppia a Ω < 0 ×3 esattamente su quel disco, densità del minoritario da +0.1% a
+  +7.5% e contact +10% in 6 iterazioni con g fermo (a 0.75 lo stesso, più lento); con `disk-max` (v30L) tutto stabile.
+- **Λ 6 sotto 0.45.** Λ 13 a 0.30 sbaglia il livello di ReΓ⁻¹ di +58e-5 e la forma di 20–67e-5 contro l'esatto, anche
+  su cube vestite dentro la run (il residuo a Ω 40–120 il taper non lo regge); Λ 6 entro 2e-5. La soglia vestita è ~2.
+- **Λ 13 da 0.45.** La soglia vestita W_d = μ↑ − μ↓ − σ0↑ − σ0↓ cresce (8 a 0.50, 68 a 0.90, 100–135 a 0.97–0.98) e il
+  taper finisce a W_d + 80: la bolla deve essere completa fin lì. Λ 6 sottostima g di 0.005 a 0.85 e di 0.046 a 0.97.
+- **Soglia 0.45.** A 0.50 vanno bene sia Λ 6 sia Λ 13, a 0.30 solo Λ 6: il passaggio sta fra 0.30 e 0.50; 0.45 tiene
+  0.40 (e la spazzata a g = 0, 0.41–0.44) sul ramo provato a entrambi gli estremi.
+
+Controlli del 3 nov sulla risoluzione (stesse cube, una famiglia di griglie raddoppiata alla volta,
+`test/integration_audit/res_grid_compare.py`): angolo e parte coerente convergenti (< 0.1%), reticolo ε/Ω convergente
+sopra |Ω| = 1e-3; la griglia in **p** è l'unica che si muove: 1–2% su ImΠ a |Ω| < 0.1 (0.30), fino al 44% a |Ω| < 1e-3
+a 0.80 dove però ImΠ ~ 1e-7; su g ≤ 0.0006. **APERTO:** la tabella sta sotto l'esatto di 0.0065 / 0.0039 / 0.0009 in g a
+0.10 / 0.20 / 0.30; a P bassa il massimo di ReΓ⁻¹ nelle cube è oltre Q_FF, a 1.02–1.04 Q_FF (sopra Q_FF di 0.013 / 0.007 /
+0.0025 / 0.0005 in g a 0.10 / 0.20 / 0.30 / 0.40): col pin a Q_FF l'anello oltre è sopracritico. Viene dallo smorzamento a kF
+dei due spin (spento sotto |ω| = 0.03 il massimo torna a Q_FF), a sua volta alimentato per il 93% dalle coppie fra Q_FF e
+1.1 Q_FF (0.40, ω = 1e-3). Prove del 4 novembre (`out/report_20261103/ring_cap/`, figura `cupola_modello.png`): fermioni
+liberi più il solo smorzamento misurato danno la cupola senza parametri a 0.10 e 0.20, troppo bassa a 0.30 e 0.40
+(`test/integration_audit/modello_cupola.py`), quindi griglie, taper e sottrazione non c'entrano; abbassare l'anello non
+toglie né cupola né smorzamento. L'eccesso di densità a 0.40 viene invece dall'anello: un passo grezzo up/dn dà
++2.03/+3.90% col pin a Q_FF, +0.28/+0.16% con l'anello abbassato, −0.07/+0.48% col pin in cima alla cupola. **Da decidere:**
+il pin a P bassa (questa ricetta resta col massimo mai oltre Q_FF) e se la grandezza dello smorzamento sia giusta.
+
+Sotto, la ricetta univoca del 26 ottobre da cui la finale parte: dove la finale cambia un'opzione vale la tabella sopra.
+
 # Ricetta univoca della linea critica (26 ottobre 2026)
 
 Le opzioni stanno in `test/ricetta.sh` (`ricetta`): le stesse a ogni P. Qui, per ognuna: cosa fa, perché c'è, su cosa

@@ -46,3 +46,60 @@ RICETTA="--alpha 0.4 --delta 1e-06 --thouless-q-mode disk-max --q-pin-cluster 0.
 ricetta() {
   echo "$RICETTA"
 }
+
+# ===================== RICETTA FINALE (3 nov 2026) =====================
+# = RICETTA qui sopra + due correzioni uguali a ogni P + un ramo in Lambda scelto da P.  Il perche' di ogni riga e le
+# prove sono in doc/ricetta.md, sezione "Ricetta finale".  Si usa con: ricetta_finale P  (o test/launch_finale.sh).
+#
+# Uguali a ogni P:
+#   --impi-sub-omega-min 30       sottrazione A0 della bolla solo a |Omega| >= 30.  Sotto, vicino a kF, la A0*A0 sulla
+#                                 griglia esce ~12% troppo grande (A0 piu' stretta della A vera): gobba a Q piccolo a
+#                                 0.85/0.90, celle tagliate a 0.98.  Sopra serve (rami nudi stretti a Omega 100-130 ad
+#                                 alta P).  Disco entro pochi 1e-5 dall'esatto a 0.30/0.50/0.90/0.98.
+#   --thouless-q-mode disk-max    massimo di ReGamma^-1(Q, 0) su 0 < Q <= Q_FF, mai oltre Q_FF (viene gia' dalla RICETTA,
+#                                 qui solo per dirlo).  A P bassa il disco sale fino a Q_FF: pin a Q_FF.  Ad alta P il
+#                                 disco e' un altopiano piatto entro ~1e-5 attorno a Q = 0: pin sul suo massimo.
+#                                 NON qff-or-zero: pinna alla Q > 0 piu' piccola e lascia l'altopiano sopra il livello
+#                                 critico (3 nov, 0.80: +10-18 delta su Q < 0.18, peso di coppia x3, densita' del
+#                                 minoritario e contact in fuga, g fermo; con disk-max stabile).
+FINALE="--impi-sub-omega-min 30 --thouless-q-mode disk-max"
+# Ramo BASSO (P < P_SOGLIA, FFLO): Lambda 6, tabella senza coda oltre la fine nuda, Sigma fino a +-400 (della RICETTA).
+#   Lambda 13 a 0.30 sbaglia il livello di ReGamma^-1 di +58e-5 e la forma di 20-67e-5 contro l'esatto (il residuo a
+#   Omega 40-120 non lo regge il taper); Lambda 6 entro 2e-5.  La soglia vestita e' ~2: niente stati profondi da coprire.
+RAMO_BASSO="--bubble-lambda 6 --p-nodes 181 --omega-tail-max 0"
+# Ramo ALTO (P >= P_SOGLIA): Lambda 13, tabella fino a Omega = 520, Sigma fino a +-500 con 370 nodi.
+#   La soglia vestita W_d = mu_up - mu_dn - sigma0_up - sigma0_dn cresce (8 a 0.50, 68 a 0.90, 100-135 a 0.97-0.98) e
+#   il taper finisce a W_d + 80: la bolla deve essere completa fin li'.  Lambda 6 sottostima g di 0.005 a 0.85 e 0.046
+#   a 0.97.
+RAMO_ALTO="--bubble-lambda 13 --p-nodes 235 --omega-tail-max 520 --w-update-min -500 --w-update-max 500 --sigma-nomega 370"
+# Soglia: a 0.50 Lambda 6 e Lambda 13 vanno bene entrambi, a 0.30 solo Lambda 6 -> il passaggio sta fra 0.30 e 0.50;
+# 0.45 tiene 0.40 (e la spazzata 0.41-0.44) sul ramo provato a 0.30 e a 0.50.
+P_SOGLIA=0.45
+
+ricetta_finale() {   # ricetta_finale P  ->  tutte le opzioni di run_test per quella P, ognuna una volta sola
+  local P="${1:?ricetta_finale: serve P}" agg r o
+  if awk -v p="$P" -v s="$P_SOGLIA" 'BEGIN { exit !(p < s) }'; then agg="$FINALE $RAMO_BASSO"; else agg="$FINALE $RAMO_ALTO"; fi
+  r=" $RICETTA"
+  for o in $(echo "$agg" | grep -o -- '--[a-z0-9-]*'); do   # tolgo dalla RICETTA il valore che il ramo sostituisce
+    r=$(echo "$r" | sed -E "s/ $o [^ ]+//")
+  done
+  echo "${r# } $agg"
+}
+
+# ===================== RICETTA DELLA LINEA (5 nov 2026) =====================
+# = RICETTA FINALE, un solo cambio a ogni P: pin sul massimo di ReGamma^-1(Q, 0) su 0 < Q <= 2 Q_FF (global-max) al posto
+# di 0 < Q <= Q_FF (disk-max).  E' la regola del ciclo indipendente in Matsubara: per costruzione nessuna riga e' sopra il
+# livello critico, quindi Gamma resta analitica (sulle righe sopracritiche non lo e', 4 nov: L6tT 16-18 righe, L6tM 0).
+# A P bassa il pin va dove sta il massimo, 1.01-1.05 Q_FF; ad alta P e' lo stesso altopiano di disk-max.
+ricetta_linea() {    # ricetta_linea P  ->  tutte le opzioni di run_test per quella P
+  ricetta_finale "${1:?ricetta_linea: serve P}" | sed 's/--thouless-q-mode disk-max/--thouless-q-mode global-max/'
+}
+
+ramo_finale() {      # ramo_finale P  ->  "basso" o "alto" (per i messaggi dei lanciatori)
+  awk -v p="${1:?}" -v s="$P_SOGLIA" 'BEGIN { print (p < s ? "basso (Lambda 6)" : "alto (Lambda 13)") }'
+}
+
+p_dal_nome() {       # p_dal_nome P0p775_s75  ->  0.775
+  local x="${1%%_*}"
+  echo "0.${x#P0p}"
+}
