@@ -1,0 +1,397 @@
+% Main equations of HANDOUT_sweep_gfisso.md (sweep in P at fixed coupling, 18-20 Nov 2026)
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+
+\newcommand{\Qff}{Q_{\mathrm{FF}}}
+\newcommand{\kF}{k_F}
+\newcommand{\dstar}{{d^{*}}}
+\newcommand{\Pimax}{\max_Q \Pi(Q,0)}
+\newcommand{\NW}{N_W}
+
+\title{Sweep in $P$ at fixed coupling: main equations}
+\author{}
+\date{18--20 November 2026}
+
+\begin{document}
+\maketitle
+
+\noindent Polarized 2D Fermi gas, fully self-consistent $t$-matrix (SCT).
+Coupling fixed at $g = g_c(P=0.40)$; normal states for $P = 0.40$--$0.90$; comparison between the Matsubara
+pipeline (\texttt{sct\_poli}) and the real-frequency pipeline.
+
+\section{Notation}
+
+Units $E_F = (\mu_\uparrow+\mu_\downarrow)/2 = 1$, $\varepsilon_k = k^2$ ($m=1/2$):
+\begin{equation}
+  \mu_{\uparrow,\downarrow} = 1 \pm P, \qquad
+  k_{F\sigma} = \sqrt{\mu_\sigma}, \qquad
+  \Qff = k_{F\uparrow} - k_{F\downarrow},
+\end{equation}
+\begin{equation}
+  g = \ln\frac{1}{\kF a_{2D}}, \qquad \varepsilon_B = 2\,e^{2g}\,E_F .
+\end{equation}
+SCT equations (schematic):
+\begin{align}
+  G_\sigma^{-1}(k,i\omega) &= i\omega - (\varepsilon_k - \mu_\sigma) - \Sigma_\sigma(k,i\omega), \\
+  \Sigma_\sigma(k,i\omega) &= T\sum_{Q,\Omega} \Gamma(Q,i\Omega)\, G_{\bar\sigma}(Q-k,\, i\Omega - i\omega), \\
+  \Gamma^{-1}(Q,i\Omega) &= \Pi(Q,i\Omega) - \Pi_0(g),
+\end{align}
+where $\Pi$ is the dressed pair bubble (regularized by the vacuum subtraction) and $\Pi_0(g)$ is the level set by the coupling.
+
+\section{Method}
+
+\subsection{Fixed distance instead of fixed coupling}
+We fix the distance from criticality $d>0$ instead of the level:
+\begin{equation}
+  \boxed{\;\Gamma^{-1}(Q,i\Omega) = \Pi(Q,i\Omega) - \Pimax - d\;}
+  \label{eq:gamma_d}
+\end{equation}
+The critical line is the case $d = \delta = 10^{-6}$. The coupling is an output:
+\begin{equation}
+  g(d) = g_{\mathrm{of}}\!\left(\Pimax + d - \Pi^{\NW}_{\mathrm{free}}(\Qff,0) + \chi_{\mathrm{free}}(P)\right),
+  \qquad
+  g_{\mathrm{of}}(s) = -4\pi s - \tfrac12 \ln 2 ,
+  \label{eq:g_of}
+\end{equation}
+where $\Pi^{\NW}_{\mathrm{free}}$ is the free bubble ($\Sigma=0$) computed with the same quadrature (it cancels the
+quadrature error) and $\chi_{\mathrm{free}}$ is the exact free bubble at $\Qff$ with vacuum subtraction at $E_B = 1$
+(closed radial form, $P \le 0.8$):
+\begin{equation}
+  \chi_{\mathrm{free}}(P) = \frac{1}{8\pi}\,\frac{1}{\pi}\int_0^\pi \! d\theta\,
+  \Big[\ln|b| - \ln\big|2r_\uparrow^2(\theta) + b\big| - \ln\big|2r_\downarrow^2(\theta) + b\big|\Big],
+  \qquad b = \frac{\Qff^2}{2} - 2,
+\end{equation}
+\begin{equation}
+  r_{\uparrow,\downarrow}(\theta) = \mp\frac{\Qff}{2}\cos\theta + \sqrt{k_{F\uparrow,\downarrow}^2 - \tfrac{\Qff^2}{4}\sin^2\theta}\,;
+  \qquad
+  \chi_{\mathrm{free}} \to \Pi^{\NW}_{\mathrm{free}}(\Qff,0) - \frac{\ln(2W_{\max})}{8\pi}\quad (P>0.8).
+\end{equation}
+
+\paragraph{Why the fixed-$g$ cycle is unstable.} Near the line $\Pimax \simeq A - B\ln d$ (the self-energy comes from
+nearly critical pairs). Iterating $d_{n+1} = \Pi_0(g) - \Pimax[d_n]$ has gain
+\begin{equation}
+  \left|\frac{\partial d_{n+1}}{\partial d_n}\right| \simeq \frac{B}{d_n} > 1 ,
+\end{equation}
+so at small $d$ the Picard iteration overshoots the zero; at fixed $d$ the cycle converges.
+
+\subsection{Root in $d$ (Matsubara)}
+For each $P$: runs at fixed $d$, then the root of
+\begin{equation}
+  g(\dstar) = G, \qquad G = g_c^{\,\mathrm{M}}(0.40) = 0.095221 \quad (\text{recipe } \texttt{poliD\_nw1120\_v1}),
+\end{equation}
+in $x = \ln d$ (secant or quadratic inside a bracket), tolerance $|g - G| < 5\times10^{-4}$:
+\begin{equation}
+  x_{n+1} = x_n - \big(g(x_n) - G\big)\,\frac{x_n - x_{n-1}}{g(x_n) - g(x_{n-1})}.
+\end{equation}
+\textbf{Verification}: one iteration at $\NW = 4480$ without mixing ($\alpha=1$, AA\_M $=0$) from the saved state.
+With $X \in \{\Sigma,\ \Sigma_{\mathrm{stat}},\ Z\}$ and $R_X = \max |X^{(n+1)} - X^{(n)}|/|X^{(n)}|$:
+\begin{itemize}
+  \item \texttt{VERIFICATO}: $R_X < 1\%$ in the window $|k-\kF|\le 1$, $\omega\le 10$ \emph{and} on the whole grid, and
+        $|g_{4480} - G_{4480}| < 10^{-3}$;
+  \item \texttt{VERIFICATO\_FS}: window and coupling as above; on the whole grid $R_X > 1\%$ only at the edges
+        ($\omega\sim 10^3$--$2\cdot10^3$ or $k-\kF = +32$).
+\end{itemize}
+
+\subsection{Convergence in $\NW$}
+The quadrature error of the bubble is (nearly) constant in $Q$:
+\begin{equation}
+  \Pi^{\NW}(Q,0) \simeq \Pi(Q,0) + c_{\NW}
+  \;\Rightarrow\;
+  d \text{ unchanged}, \qquad g \to g - 4\pi c_{\NW}.
+\end{equation}
+On the same state $g = -0.0776,\ -0.0812,\ -0.0814$ at $\NW = 280,\ 1120,\ 4480$; $g_c(0.40)$: $0.0877 \to 0.0952$,
+i.e.\ $\Delta g \simeq 0.0075$ on all previous results at $\NW = 280$.
+
+\subsection{Real frequencies}
+Pin on the maximum with $d = \dstar$ taken from Matsubara (\texttt{--delta}), recipe \texttt{ricetta\_linea} of each $P$
+plus \texttt{--sigma-spins-parallel}; the coupling is read as $g = -4\pi(s+d) - \tfrac12\ln 2$, eq.~\eqref{eq:g_rf}.
+The integrals are in Sec.~\ref{sec:rf}.
+
+\section{Real-frequency pipeline: the integrals}
+\label{sec:rf}
+
+Retarded functions on the real axis, $T = 0$, $f(x) = \theta(-x)$, $b(x) = -\theta(-x)$, $\xi_{k\sigma} = k^2 - \mu_\sigma$.
+In the pair bubble the majority carries the integration momentum $\mathbf p$ and the minority $k_- = |\mathbf p - \mathbf Q|$.
+Recipe values (\texttt{ricetta\_linea}): $\Lambda = 6$ for $P < 0.45$, $\Lambda = 13$ for $P \ge 0.45$.
+
+\subsection{Fermion lines}
+\begin{equation}
+  G_\sigma(k,\omega) = \frac{1}{\omega - \xi_{k\sigma} - \big[\Sigma_\sigma(k,\omega) - \sigma_{0\sigma}\big] + i\eta},
+  \qquad
+  \sigma_{0\sigma} = \operatorname{Re}\Sigma_\sigma(k_{F\sigma}, 0),
+  \qquad
+  A_\sigma = -\frac1\pi \operatorname{Im} G_\sigma .
+  \label{eq:G_rf}
+\end{equation}
+Subtracting $\sigma_0$ pins the Fermi surface at $k_{F\sigma} = \sqrt{\mu_\sigma}$, so that Luttinger gives
+$n_\sigma = \mu_\sigma/(4\pi)$.
+
+\subsection{Pair bubble}
+\begin{equation}
+  \Pi(Q,z) = \int\!\frac{d^2p}{(2\pi)^2}\int\! d\varepsilon\, d\varepsilon'\;
+  A_\uparrow(p,\varepsilon)\,A_\downarrow(k_-,\varepsilon')\,
+  \frac{1 - f(\varepsilon) - f(\varepsilon')}{z - \varepsilon - \varepsilon'} .
+\end{equation}
+At $T = 0$ the Pauli factor selects the \emph{oriented} window $[0,\Omega]$:
+\begin{equation}
+  \boxed{\;\operatorname{Im}\Pi(Q,\Omega) = -\pi \int\!\frac{d^2p}{(2\pi)^2}\int_0^\Omega\! d\varepsilon\;
+  A_\uparrow(p,\varepsilon)\, A_\downarrow(k_-, \Omega - \varepsilon)\;}
+  \qquad \big(\operatorname{Im}\Pi(Q,0) = 0\big).
+  \label{eq:impi}
+\end{equation}
+Numerically, on $|\mathbf p| \le \Lambda$, with a quasiparticle control line subtracted on the grid and added back in
+closed form only for $|\Omega| \ge \Omega_s = 30$:
+\begin{align}
+  \operatorname{Im}\Pi_{\mathrm{num}}(Q,\Omega) &= -\frac{\pi}{(2\pi)^2}\int_0^\Lambda\! p\,dp \int_0^\Omega\! d\varepsilon\,
+  \Big[A_\uparrow(p,\varepsilon)\,\bar A_\downarrow(p,\Omega-\varepsilon)
+  - \theta_s\, A^0_\uparrow(p,\varepsilon)\,\bar A^0_\downarrow(p,\Omega-\varepsilon)\Big] \nonumber\\
+  &\quad + \theta_s\,\operatorname{Im}\Pi_{\mathrm{QPQP}}(Q,\Omega), \\
+  \bar A(p,\nu) &= 2\int_0^\pi\! d\phi\; A\big(k_-(\phi),\nu\big), \qquad k_-^2 = p^2 + Q^2 - 2pQ\cos\phi,
+\end{align}
+with $\theta_s \equiv \theta(|\Omega| - \Omega_s)$.
+The control line is the Lorentzian of the Dyson pole,
+\begin{equation}
+  A^0(k,\omega) = Z_k\, L(\omega; E_k, \Gamma_k), \qquad L(x;E,G) = \frac{G/\pi}{(x-E)^2 + G^2},
+\end{equation}
+\begin{equation}
+  E_k = \xi_k + \operatorname{Re}\Sigma(k,E_k) - \sigma_0, \qquad
+  Z_k = \frac{1}{1 - \partial_\omega\operatorname{Re}\Sigma|_{E_k}}, \qquad
+  \Gamma_k = Z_k\big(|\operatorname{Im}\Sigma(k,E_k)| + \eta\big).
+\end{equation}
+Add-back: with $(E_1,Z_1,G_1)$ the majority model at $p$, $(E_2,Z_2,G_2)$ the minority one at $k_-$,
+\begin{align}
+  \operatorname{Im}\Pi_{\mathrm{QPQP}} &= -\pi\int\!\frac{d^2p}{(2\pi)^2}\, Z_1 Z_2\, I(\Omega), \\
+  I(\Omega) &= \int_0^\Omega\! d\varepsilon\, L(\varepsilon;E_1,G_1)\, L(\Omega-\varepsilon;E_2,G_2)
+  = \frac{2G_1G_2}{\pi^2}\operatorname{Re}\big(r_1\ell_1 + r_3\ell_3\big),
+\end{align}
+\begin{equation}
+  r_1 = \frac{1}{2iG_1\big[(iG_1 - \Delta)^2 + G_2^2\big]}, \quad
+  r_3 = \frac{1}{2iG_2\big[(\Delta + iG_2)^2 + G_1^2\big]}, \quad
+  \Delta = \Omega - E_1 - E_2,
+\end{equation}
+\begin{equation}
+  \ell_1 = \operatorname{Log}(\Omega - E_1 - iG_1) - \operatorname{Log}(-E_1 - iG_1), \qquad
+  \ell_3 = \operatorname{Log}(E_2 - iG_2) - \operatorname{Log}(E_2 - \Omega - iG_2).
+\end{equation}
+UV complement: pairs with $|\mathbf p| > \Lambda$ taken free at $\mu'_\sigma = \mu_\sigma + \sigma_{0\sigma}$,
+\begin{equation}
+  \operatorname{Im}\Pi_{\mathrm{comp}}(Q,\Omega) = -\frac18\,\frac{\arccos\big(\mathrm{clip}(c,-1,1)\big)}{\pi},
+  \qquad c = \frac{\Lambda^2 - Q^2/4 - r_0^2}{Q r_0},
+\end{equation}
+where $r_0$ is the radius of the on-shell circle around $\mathbf Q/2$:
+$2r_0^2 = \Omega + \mu'_\uparrow + \mu'_\downarrow - Q^2/2$.
+
+\subsection{From $\operatorname{Im}\Pi$ to $\Gamma^{-1}$}
+$\Gamma^{-1} = g_\Lambda^{-1} - \Pi$. Vacuum and free-medium references in closed form ($z = \Omega + i\eta_\gamma$,
+$\eta_\gamma = 0.002$):
+\begin{equation}
+  \Gamma_0^{-1}(Q,z;\mu) = -\frac{1}{8\pi}\operatorname{Log}\frac{Q^2/2 - \mu_\uparrow - \mu_\downarrow - z}{\varepsilon_0},
+\end{equation}
+\begin{equation}
+  \Pi_{\mathrm{med}}(Q,z) = \sum_\sigma I_{F\sigma}, \qquad
+  I_{F\sigma} = -\frac{1}{8\pi}\operatorname{Log}\frac{z_\sigma + Q^2 - s_\sigma\sqrt{z_\sigma^2 - 4\mu_\sigma Q^2}}{Q^2},
+\end{equation}
+with $z_\sigma = z + \mu_{\bar\sigma} - \mu_\sigma - Q^2$ and $s_\sigma = \operatorname{sgn}\operatorname{Re} z_\sigma$.
+Reference with the vacuum shifted by $\sigma_0$ (\texttt{--ref-sigma0-shift 1}), and decomposition:
+\begin{equation}
+  \Gamma_{\mathrm{ref}}^{-1}(Q,z) = \Gamma_0^{-1}(Q,z;\mu+\sigma_0) - \Pi_{\mathrm{med}}(Q,z;\mu),
+  \qquad
+  \boxed{\;\Gamma^{-1} = \Gamma_{\mathrm{ref}}^{-1} - \Delta\Pi\;}
+\end{equation}
+\begin{equation}
+  \operatorname{Im}\Delta\Pi = \operatorname{Im}\Pi_{\mathrm{num}} + \operatorname{Im}\Pi_{\mathrm{comp}}
+  + \operatorname{Im}\Gamma_{\mathrm{ref}}^{-1},
+  \qquad
+  \operatorname{Re}\Delta\Pi(Q,\Omega) = \frac1\pi\,\mathcal P\!\!\int\! dx\,
+  \frac{w(Q,x)\operatorname{Im}\Delta\Pi(Q,x)}{x - \Omega}.
+\end{equation}
+The Kramers--Kronig is exact on the piecewise-linear interpolant of the native grid; $w(Q,\Omega)$ is a cosine taper
+(width $W = 10$) ending $80$ above the dressed threshold. After the sign clamp $\operatorname{sgn}\operatorname{Im}\Gamma^{-1}
+= \operatorname{sgn}\Omega$, the pin at fixed $d$ is
+\begin{equation}
+  \Gamma^{-1}(Q,z) \;\to\; \Gamma^{-1}(Q,z) - s - d, \qquad
+  s = \max_{0 < Q \le 2\Qff}\operatorname{Re}\Gamma^{-1}(Q,0)\big|_{\varepsilon_0 = 1}.
+\end{equation}
+Since $\varepsilon_0$ enters only $\Gamma_0^{-1}$, $\operatorname{Re}\Gamma^{-1}(Q,0;\varepsilon_0) =
+\operatorname{Re}\Gamma^{-1}(Q,0;1) + \ln\varepsilon_0/(8\pi)$: the pinned propagator is the one at
+$\ln\varepsilon_0 = -8\pi(s+d)$, and with $g = \tfrac12\ln(\varepsilon_0/2)$
+\begin{equation}
+  \boxed{\;g = -4\pi\,(s + d) - \tfrac12 \ln 2\;}
+  \label{eq:g_rf}
+\end{equation}
+The Matsubara bubble of Sec.~2 is $-\Pi(Q,z)$ of this section, up to a constant, at $z = i\Omega$; the pin above is
+eq.~\eqref{eq:gamma_d}.
+
+\subsection{Pair spectral function and contact}
+\begin{equation}
+  A_{\mathrm{pair}}(Q,\Omega) = -\frac1\pi\operatorname{Im}\Gamma(Q,\Omega),
+  \qquad
+  \Delta_\infty^2 = -\int_0^\infty\!\frac{Q\,dQ}{2\pi}\int_{-\infty}^0\! d\Omega\; A_{\mathrm{pair}}(Q,\Omega),
+  \qquad C = \frac{\Delta_\infty^2}{4}.
+\end{equation}
+Soft poles narrower than the $\Omega$ step are deposited with their exact weight $Z_p = 1/|\partial_\Omega
+\operatorname{Re}\Gamma^{-1}|$ on the two neighbouring nodes.
+
+\subsection{Self-energy}
+\begin{equation}
+  \operatorname{Im}\Sigma_\sigma(k,\omega) = -\pi\int\!\frac{d^2Q}{(2\pi)^2}\int\! d\Omega\;
+  A_{\mathrm{pair}}(Q,\Omega)\, A_{\bar\sigma}(|\mathbf Q - \mathbf k|, \Omega - \omega)\,\big[b(\Omega) + f(\Omega - \omega)\big].
+\end{equation}
+At $T = 0$, $b(\Omega) + f(\Omega-\omega) = +1$ on $0<\Omega<\omega$, $-1$ on $\omega<\Omega<0$, $0$ elsewhere, so
+\begin{equation}
+  \boxed{\;\operatorname{Im}\Sigma_\sigma(k,\omega) = -\frac{\pi}{(2\pi)^2}\int_0^{\infty}\! Q\,dQ \int_0^\omega\! d\Omega\;
+  A_{\mathrm{pair}}(Q,\Omega)\; T_{\bar\sigma}(Q, \Omega - \omega)\;}
+  \label{eq:imsigma}
+\end{equation}
+with the angle on the internal fermion and the cut $p \le p_{\max} = 12$:
+\begin{equation}
+  T_{\bar\sigma}(Q,\varepsilon) = 2\int_0^{\theta^*}\! d\theta\; A_{\bar\sigma}\big(p(\theta),\varepsilon\big), \qquad
+  p^2 = Q^2 + k^2 - 2Qk\cos\theta, \qquad
+  \cos\theta^* = \frac{Q^2 + k^2 - p_{\max}^2}{2Qk}.
+\end{equation}
+Eq.~\eqref{eq:imsigma} is computed for $k < k_u = 8$ and $-\omega_w \le \omega \le \omega_w$ ($\omega_w = 400$, $500$ for
+$\Lambda = 13$). Beyond $\omega_w$ each row continues with the dressed 2D continuum fitted on the fresh part,
+\begin{equation}
+  \operatorname{Im}\Sigma(k,\omega > \omega_w) = -\frac{C_k\,\pi^2}{\ln^2\!\big((\omega - T_k)/E_k\big) + \pi^2},
+  \qquad \operatorname{Im}\Sigma(k,\omega < -\omega_w) = 0,
+\end{equation}
+and the real part is the Kramers--Kronig of the window plus the analytic tail:
+\begin{equation}
+  \operatorname{Re}\Sigma_\sigma(k,\omega) = \frac1\pi\,\mathcal P\!\!\int_{-\omega_w}^{\omega_w}\! dx\,
+  \frac{\operatorname{Im}\Sigma_\sigma(k,x)}{x - \omega}
+  + \frac1\pi\int_{\omega_w}^{\infty}\! dx\, \frac{\operatorname{Im}\Sigma^{\mathrm{tail}}_\sigma(k,x)}{x - \omega}.
+\end{equation}
+For $k > k_u$: contact form $\Sigma_\sigma(k,\omega) = \Delta_\infty^2/(\omega + \xi'_k)$,
+$\xi'_k = k^2 - \mu_{\bar\sigma} - \sigma_{0\bar\sigma}$, with the particle side of $\operatorname{Im}\Sigma$ translated
+along the dispersion from the last updated row.
+
+\subsection{Mixing, Dyson, density}
+\begin{equation}
+  \Sigma^{(n+1)} = \alpha\,\Sigma_{\mathrm{new}} + (1-\alpha)\,\Sigma^{(n)}, \qquad \alpha = 0.4,
+\end{equation}
+then $\sigma_0$ from the mixed $\Sigma$ and $A$ from eq.~\eqref{eq:G_rf}. Occupation and density
+(normalization with free value $\mu_\sigma/2$):
+\begin{equation}
+  n_\sigma(k) = \int_{-\infty}^0\! d\omega\, A_\sigma(k,\omega), \qquad
+  \int_0^\infty\! k\,dk\, n_\sigma(k) \stackrel{\text{Luttinger}}{=} \frac{\mu_\sigma}{2},
+\end{equation}
+with the contact tail beyond $k_0 = 8$ in closed form,
+\begin{equation}
+  \int_{k_0}^\infty\! k\,dk\, n_\sigma(k) = \frac{\sqrt{\beta_0^2 + 4\Delta_\infty^2} - \beta_0}{8}, \qquad
+  \beta_0 = 2k_0^2 - \mu_\sigma - \sigma_{0\sigma} - \mu_{\bar\sigma} - \sigma_{0\bar\sigma}.
+\end{equation}
+
+\section{Observables}
+\begin{align}
+  Q^* &= \arg\max_Q \Pi(Q,0), \\
+  Z_\sigma &= \left[1 - \frac{\operatorname{Im}\Sigma_\sigma(k_{F\sigma}, i\omega)}{\omega}\right]^{-1}_{\omega = 10^{-6}}, \\
+  \operatorname{Re}\Sigma_\sigma(k,0) - \operatorname{Re}\Sigma_\sigma(k_{F\sigma},0) &\simeq \lambda_0^\sigma\,(k^2 - k_{F\sigma}^2)
+     \quad (k\to k_{F\sigma}), \\
+  N_\sigma(0) &= \frac{1/2}{1+\lambda_0^\sigma} \qquad (\text{free: } 1/2).
+\end{align}
+DOS normalized to the free value $1/2$, and its Poisson average (what Matsubara gives directly):
+\begin{align}
+  N_\sigma(\nu) &= \int_0^\infty\! k\,dk\; A_\sigma(k,\nu), \\
+  \bar N_\sigma(\omega) &= \int\! d\nu\, \frac{1}{\pi}\frac{\omega}{\nu^2+\omega^2}\, N_\sigma(\nu)
+  = -\frac{1}{\pi}\int_0^\infty\! k\,dk\; \operatorname{Im} G_\sigma(k, i\omega),
+  \qquad \bar N_\sigma(\omega\to 0) = N_\sigma(0).
+\end{align}
+In real frequencies $N(0)$ is obtained twice, and the two values agree: from the DOS broadened with a Lorentzian,
+\begin{equation}
+  N_\Gamma(0) = \int\! d\nu\,\frac{\Gamma/\pi}{\nu^2+\Gamma^2}\,N(\nu), \qquad \Gamma = 0.002,
+\end{equation}
+and from $(1/2)/(1+\lambda_0)$.
+
+\section{Results}
+
+\subsection{Matsubara, family at $g = 0.0952$ (14 verified points)}
+$\dstar$ grows from $5.98\times10^{-6}$ ($P=0.42$) to $7.67\times10^{-3}$ ($P=0.90$); $Z$, $N(0)$, $Q^*$ are smooth in $P$;
+\begin{equation}
+  Q^*/\Qff = 1.036\ (P = 0.40) \;\longrightarrow\; 1.000\ (P \ge 0.65).
+\end{equation}
+At the same fixed $g$ (the $g_c(0.40)$ of each theory) MSCT is much farther from criticality:
+\begin{equation}
+  \frac{d_{\mathrm{MSCT}}}{d_{\mathrm{SCT}}} \simeq \frac{4.0\times10^{-3}}{5.98\times10^{-6}} \approx 670 \ (P=0.42),
+  \qquad
+  \frac{7.6\times10^{-2}}{7.67\times10^{-3}} \approx 10 \ (P=0.90).
+\end{equation}
+
+\subsection{Critical exponents (estimate between $P = 0.42$ and $0.60$)}
+Ornstein--Zernike assumption (assumed, not measured):
+\begin{equation}
+  -\Gamma^{-1}(Q,0) \simeq \dstar + c\,(Q - Q^*)^2
+  \quad\Rightarrow\quad
+  \xi = \sqrt{c/\dstar} \propto \dstar^{-1/2}.
+\end{equation}
+Scaling relations used for the reading:
+\begin{equation}
+  \xi \propto (p-p_c)^{-\nu}, \qquad
+  \omega^* \propto \xi^{-z_f}, \qquad
+  Z \propto \xi^{-(z_f - d_\alpha)},
+\end{equation}
+hence
+\begin{equation}
+  \dstar \propto (p-p_c)^{2\nu}, \qquad
+  \omega^* \propto \dstar^{\,z_f/2}, \qquad
+  Z \propto \dstar^{\,(z_f-d_\alpha)/2} \propto (p-p_c)^{\nu(z_f - d_\alpha)} .
+\end{equation}
+
+\begin{center}
+\begin{tabular}{lll}
+  \toprule
+  & MSCT (paper) & SCT (measured) \\
+  \midrule
+  $\dstar$ vs $p-p_c$ & $(p-p_c)^{1}$ & local slope $1.6$ ($0.42$--$0.45$) $\to \sim 2.7$ \\
+  $Z$ vs $p-p_c$ & $(p-p_c)^{1/2}$ & $(p-p_c)^{1.1\text{--}1.2}$ \\
+  $Z$ vs $\dstar$ & $\dstar^{1/2}$ & $\dstar^{0.54}$ ($\downarrow$), $\dstar^{0.60}$ ($\uparrow$) \\
+  $\omega^*$ (end of Fermi liquid) & $\dstar^{3/2}$ & $\dstar^{0.96}$ \\
+  $\operatorname{Im}\Sigma(\kF,i\omega)$ at criticality & $\omega^{2/3}$ & $\omega^{0.55}$ ($\downarrow$), $\omega^{0.47}$ ($\uparrow$),
+     $\omega\in[10^{-4},10^{-2}]$ \\
+  \midrule
+  $z_f$ & $3$ & $\approx 2$ \\
+  $z_f - d_\alpha$ & $1$ & $\approx 1$ \\
+  $\nu$ & $1/2$ & $\approx 1$ (between $0.8$ and $1.4$) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Reading: $Z \propto \dstar^{1/2}$ is the same as in MSCT; what changes is how the mass grows with $p - p_c$.
+Hypothesis (not verified), with $r = \dstar$ the mass and $h = p$ the field:
+\begin{equation}
+  \frac{dr}{dh} \propto Z \propto r^{1/2}
+  \quad\Rightarrow\quad
+  r \propto (h - h_c)^2
+  \qquad\big(\text{MSCT: } dr/dh = \text{const} \Rightarrow r \propto h - h_c\big).
+\end{equation}
+Limits: $p_c \in [0.39, 0.40]$ (the critical point sits at $\delta = 10^{-6}$, not at 0), first point at $0.42$; the
+minimum of $\Gamma^{-1}$ moves from $Q^* = 1.036\,\Qff$ to a cusp at $\Qff$; $z_b$ cannot be measured from the saved
+states (only $\Pi(Q,0)$).
+
+\subsection{Real frequencies vs Matsubara at the same $d$}
+Estimated final $g$ from the last three steps (geometric extrapolation):
+\begin{equation}
+  \Delta_n = g_n - g_{n-1}, \qquad r = \frac{\Delta_n}{\Delta_{n-1}}, \qquad
+  g_\infty \simeq g_n + \Delta_n\,\frac{r}{1-r},
+\end{equation}
+with $r \approx 0.75$--$0.85$ ($0.56$ at $P = 0.50$).
+At $P = 0.50$ (converging): $g$ within $0.005$ of $G$, $\bar N(\omega)$ within 1--2\%, $\operatorname{Re}\Sigma(k,0)$
+overlapping over $0 \le k \le 2\kF$ with
+\begin{equation}
+  \lambda_0^{\downarrow} = 2.12\ (\mathrm{rf}) \,/\, 2.14\ (\mathrm{M}), \qquad
+  \lambda_0^{\uparrow} = 0.66\ (\mathrm{rf}) \,/\, 0.71\ (\mathrm{M}).
+\end{equation}
+With $d$ fixed, $g$ moves by $0.003$--$0.012$ per iteration while $N(0)$ stays put within $0.002$: what drifts is the
+absolute level $\Pimax$ (UV part), not the low-energy physics.
+Offsets $g_\infty - G$: $+0.02,\ +0.005,\ +0.01$ at $P = 0.45,\ 0.50,\ 0.60$; $-0.09,\ -0.03,\ -0.07$ at
+$P = 0.70,\ 0.75,\ 0.90$.
+The only mismatch in the functions that is not closing: $N_\downarrow(0) = 0.247$ (rf) vs $0.230$ (M) at $P = 0.70$ ($+7\%$).
+
+\paragraph{DOS shape (real frequencies).} Majority: narrow pseudogap at $E_F$ (width $\sim 0.05$) that fills up as $P$
+grows. Minority: occupied band compressed, edge at $\nu \approx -0.1$ at $P = 0.45$ vs $-\mu_\downarrow = -0.55$ for the
+free band; dip at $E_F$ between $P = 0.45$ and $0.60$.
+
+\end{document}

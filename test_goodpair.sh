@@ -1,3 +1,12 @@
+scancel 281206 281207
+source ./ricetta.sh
+R0="$(ricetta_finale 0.20)"
+X="--partition=m1,m2,m3,m4,m5,m6,m7"
+D=1
+for c in "P0p10_final2 0.1003" "P0p20_final2 0.2020"; do
+  set -- $c
+  RECIPE="$R0 --thouless-q-mode global-max --sigma-anchor-qff" EXTRA="--q-pin-cluster-center $2" SOURCES="$1" SUFFIX="L6tF" TARGET=6 CPUS=56 SLURM_SCRIPT=run.slurm SBATCH_EXTRA="$X" DRY=$D ./submit_highP_rs.sh
+done
 #!/bin/bash
 # A/B PULITO: stessa griglia q (quella di produzione), stesso Qmax, stessi seed,
 # stesse impostazioni Sigma.  CAMBIA SOLO LA GRIGLIA OMEGA DELLA COPPIA.

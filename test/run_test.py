@@ -129,7 +129,9 @@ CONFIG = [
     ("impi-eps-union", 0.0,      "PROD_UNION: half-width of the eps-lattice core copied "
                                  "onto eps = Omega in the ImPi integral (pairbuild "
                                  "--eps-union-core); 0 = off.  0.12 removes the sawtooth "
-                                 "at the eps nodes (validated locally 2026-09-29)"),
+                                 "at the eps nodes (validated locally 2026-09-29).  With control-analytic it is "
+                                 "combined with impi-eps-window (2026-10-06): cures the wrong-sign ImPi "
+                                 "windows at Omega<0 at high P (minority Fermi level at eps = Omega)"),
     ("impi-eps-window", True,    "pairbuild --eps-window-only: evaluate the grid residual only on the eps "
                                  "nodes of the T = 0 window [0, Omega] (the thermal kernel vanishes "
                                  "outside).  Bit-identical ImPi, ~2.5x less residual work (2026-10-02); "
@@ -168,6 +170,39 @@ CONFIG = [
                                  "E*_F_dn ~ 0.26 (1-P) resta risolta con lo stesso numero di nodi (2026-10-06)"),
     ("lattice-n-tail", 0,         "pairbuild lattice tail nodes; 0 keeps the profile "
                                  "default (turbo 20, quick 45, gold 70)"),
+    ("eps-lattice-n-tail", 0,     "pairbuild epsilon-lattice tail nodes only; 0 follows "
+                                 "lattice-n-tail. Useful for epsilon convergence tests without "
+                                 "changing the sampled external Omega grid"),
+    # 2026-10-19: subcritical delta piccolo (1e-6).  La scala infrarossa del modo critico delta / s scende a
+    # 1e-6..1e-5: ogni anello della catena deve risolvere sotto di essa e l'allargamento delle G deve stare sotto
+    # (eta / c)^2 < delta / s.  Tutto spento di default.
+    ("cube-eta", 0.0,            "eta delle cube (allargamento delle G in bolla, Sigma e densita'): sostituito nelle cube "
+                                 "di partenza e ricopiato nelle successive.  0 = quello della cuba (1e-3).  Per delta 1e-6: 1e-5"),
+    ("w-base-ir", 0.0,           "nodi geometrici +-[w-base-ir, w-base-ir-top) inseriti una volta in w_base e nelle righe delle "
+                                 "cube di partenza (test/cube_ir_regrid.py).  0 = spento"),
+    ("w-base-ir-top", 1.0e-3,    "estremo superiore dei nodi IR di w_base (passo di w_base vicino a 0)"),
+    ("w-base-ir-ppd", 6.0,       "nodi per decade dei nodi IR di w_base"),
+    ("sigma-omega-ir", 0.0,      "density --sigma-omega-ir: Sigma su tutti i nodi di w_base con |w| < valore.  0 = spento"),
+    ("lattice-ir", 0.0,          "pairbuild --lattice-ir: nodi geometrici +-[valore, lattice-dw) nei reticoli Omega/eps "
+                                 "della bolla.  0 = spento"),
+    ("lattice-ir-ppd", 6.0,      "nodi per decade di lattice-ir"),
+    ("q-pin-cluster", 0.0,       "righe Q geometriche +-[q-pin-cluster-min, valore] attorno al pin dell'iterazione "
+                                 "precedente: il massimo sulle righe = massimo continuo (niente fettina supercritica fra "
+                                 "due righe, a (dQ/2)^2 >> delta).  0 = spento"),
+    ("q-pin-cluster-min", 3.0e-5, "distanza minima dal pin delle righe del grappolo"),
+    ("q-pin-cluster-n", 14,      "righe per lato del grappolo"),
+    ("q-pin-cluster-center", 0.0, "centro del grappolo alla prima iterazione (0 = qff); poi il pin precedente"),
+    # 2026-10-19: finestre in omega per l'alta P.  Gli stati con sigma0 profondo hanno il ramo repulsivo del
+    # minoritario a omega ~ -sigma0 + 2 (125-175 a 0.95-0.98), fuori dalla finestra di aggiornamento di Sigma (+144):
+    # li' ImSigma resta 0 e il ramo e' una delta che la quadratura perde.
+    ("w-update-min", 0.0,        "density --w-update-min (estremo inferiore delle omega in cui Sigma viene ricalcolata). "
+                                 "0 = default di density (-216)"),
+    ("w-update-max", 0.0,        "density --w-update-max.  0 = default di density (+144).  Non oltre omega-tail-max: Sigma(omega) "
+                                 "integra Gamma su Omega in (0, omega)"),
+    ("omega-tail-max", 0.0,      "pairbuild --omega-tail-max: estremo +-Omega della tabella di coppia.  0 = 240"),
+    ("cube-k-max", 0.0,          "estende k_max delle cube di partenza (test/cube_extend.py; supporto pieno per k_update grande: "
+                                 "k_max >= k_update + pintmax + Lambda; alzare anche q-cap).  0 = spento"),
+    ("cube-w-max", 0.0,          "finestra omega delle cube estese; 0 = cube-k-max^2 (invariante omega_max ~ k_max^2)"),
     ("omega-feature-half-width", -1.0,
                                  "half-width of each pair omega feature window; negative "
                                  "keeps the legacy |mu_up-mu_dn|+0.05 choice"),
@@ -191,7 +226,14 @@ CONFIG = [
                                  "(engine default is 8)"),
 
     # --- physics modes -----------------------------------------------------
+    ("sigma-anchor-qff", False,  "env SIGMA_ANCHOR_QFF=1 per density: ancore delle righe k di Sigma alla Q_FF teorica anche "
+                                 "col pin altrove (global-max a P bassa); le righe non cambiano quando il pin si sposta"),
+    ("eta-gamma", 0.002,         "pair_gamma --eta-gamma: allargamento del riferimento libero.  Il totale cambia poco "
+                                 "(da 0.002 a 2e-5: +1.56e-5 a Q_FF, P 0.20, 4 nov 2026) perche' la KK del residuo compensa, "
+                                 "ma con eta piccolo il nodo sulla soglia nuda fa un picco di una riga"),
     ("thouless-q-mode", "qff",   "where the Thouless condition is imposed: qff, "
+                                 "disk-max (max of ReGamma^-1(Q,0) over the whole disk 0 < Q <= qff: no point "
+                                 "of the disk can be supercritical; needed with a small delta, 2026-10-14), "
                                  "qff-or-zero (the higher of the two 2D candidates: qff and the "
                                  "smallest nonzero Q; the choice for high P, 2026-10-01) or "
                                  "global-max (max of ReGamma^-1(Q,0) over Q <= 2 qff, WITHDRAWN in "
@@ -202,6 +244,18 @@ CONFIG = [
                                  "(runaway at P>=0.8).  global-max is the criterion"),
     ("eta-floor",    "broad",    "eta floor mode"),
     ("high-k-sigma", "stale",    "what to do beyond k_update_max: stale|pair-contact"),
+    ("high-k-dress", "none",     "density --high-k-dress (2026-10-21): none|translate.  translate = lato particella di "
+                                 "ImSigma oltre k_update_max preso dall'ultima riga aggiornata e traslato lungo la "
+                                 "dispersione, invece della riga larga eta che la bolla campiona a caso ad alta energia"),
+    ("pair-pole-deposit", False, "density --pair-pole-deposit (2026-10-21): poli molli di A_pair piu' stretti del passo "
+                                 "in Omega con il peso esatto Z = 1/|dRe/dOmega| depositato sui due nodi vicini"),
+    ("sigma-tail-2d", False,     "density --sigma-tail-2d (2026-10-28): righe di Sigma ricalcolate continuate oltre "
+                                 "w_update_max con la forma 2D del continuo vestito fittata sulla parte fresca (niente valori "
+                                 "della cuba precedente), zero sotto w_update_min, KK con la coda analitica fino a infinito"),
+    ("bubble-bound-stop", 0.0,   "rivelatore (2026-10-21): ogni iterazione scrive nel loop.log le celle con "
+                                 "ImPi_num < -1/8 (1 + 5%) a Omega > 20 dentro la finestra del taper (righe del disco "
+                                 "e oltre, fino alla guardia UV).  Se > 0, ferma la run quando la peggiore scende sotto "
+                                 "-1/8 (1 + questo valore).  0 = solo diagnostica"),
     ("ring-mode",    "exact_window", "SIGMA_PN_RING_MODE; exact_window is the "
                                  "validated fix for aliasing near the Thouless pole"),
     ("angle-exact-cut", 1,       "SIGMA_PN_ANGLE_EXACT_CUT: exact p<=pmax cut in "
@@ -232,6 +286,11 @@ CONFIG = [
                                  "lasciava un eccesso fino a 2.5x il valore libero vicino al bordo 2 Lambda^2.  Con "
                                  "l'opzione la bolla senza taper coincide col conto statico entro 0.5 delta (P=0.90, "
                                  "2026-10-05)"),
+    ("qp-control-rmax", 0.0,     "env QP_CONTROL_RMAX (fflo/qp_cube.py): il controllo A0 della bolla si spegne, con una rampa "
+                                 "fra r = RMAX/2 e r = RMAX, dove il QP estratto e' largo rispetto alla distanza dal livello di "
+                                 "Fermi (r = G / max(|E|, 0.05)): al cambio di ramo del minoritario (k ~ 0.9-1.0 ad alta P) il "
+                                 "modello non e' un polo e crea solo cancellazione.  Con --impi-eps-union 0.12, a P = 0.90 "
+                                 "ImPi(Q=0, Omega<0) torna entro il 3-7% del calcolo diretto (era 40-65%).  0 = spento (2026-10-06)"),
     ("qp-e-interp-k2", False,    "env QP_E_INTERP_K2=1: nel modello QP (controllo A0 esatto e parte coerente analitica) "
                                  "l'energia fra due righe si interpola come E - k^2 lineare piu' k^2 esatto.  Con E "
                                  "lineare in k il picco fra righe rade si sposta di ~Dk^2/4: oltre k_update_max fino a "
@@ -239,6 +298,33 @@ CONFIG = [
     ("uv-guard-lambda", 0.0,     "pair_gamma --residual-qmax-lambda: righe con Q >= F Lambda (fuori dal supporto della "
                                  "bolla numerica) usano solo Gamma0.  2 chiude il circolo ultravioletto visto con qcut a "
                                  "P = 0.80 (2026-10-04).  0 = spento"),
+    ("uv-complement", 0.0,       "pair_gamma --uv-complement: aggiunge alla bolla il complemento |p| > Lambda di particelle "
+                                 "libere con mu -> mu + sigma0 (cube) e, con uv-guard-lambda, usa oltre la guardia il "
+                                 "vuoto spostato invece di quello nudo.  Toglie il picco di ReGamma^-1 a Q = 2 Lambda "
+                                 "(+31 delta a Lambda 4) e la deriva delle righe da Q ~ 0.7 Lambda (-5..-23 delta); g e "
+                                 "gara invariati (esatto statico P = 0.90).  0 = spento (2026-10-06)"),
+    ("taper-sigma0", 0.0,        "pair_gamma --taper-sigma0: taper qcut sulle energie vestite (mu -> mu + sigma0).  A "
+                                 "Lambda 4 toglie gran parte della sottostima di g ad alta P (0.90 HP: 0.967 -> 1.044, "
+                                 "esatto 1.030) ma sposta la gara di +0.3..0.6 delta verso Q ~ 0: da verificare a "
+                                 "0.95/0.97 prima di usarlo.  0 = spento (2026-10-06)"),
+    ("ref-sigma0-shift", 0.0,    "pair_gamma --ref-sigma0-shift: riferimento col vuoto spostato da sigma0 (cube).  Negli stati "
+                                 "profondi ad alta P (|sigma0_dn| > ~2 Lambda^2 - 5) il taper qcut nudo butta il gradino "
+                                 "+1/8 del residuo fra la soglia nuda e quella vestita: 0.97t it30 g_c 1.692 contro esatto "
+                                 "statico 2.149; offline con 1: 2.145 e forma del disco entro 0.2 delta.  1 = vuoto, "
+                                 "2 = T-matrice libera intera, 0 = spento (2026-10-19)"),
+    ("taper-dressed-end", 0.0,   "pair_gamma --taper-dressed-end X: fine del taper qcut a soglia vestita + X (con le sigma0 delle "
+                                 "cube), mai oltre la fine nuda 2 Lambda^2 - 5 - mu.  Ad alta P rende il risultato indipendente da "
+                                 "Lambda (offline 0.97: Lambda 8/10/12 -> 1.706/1.708/1.704, esatto 1.7005; con la fine nuda "
+                                 "Lambda 10 rovescia la gara e 12 esplode).  X ~ 60-80, serve Lambda^2 > X.  0 = spento (2026-10-21)"),
+    ("pole-all-roots", False,    "density --pole-all-roots: righe omega della cuba a due poli anche a k < 3 (ramo repulsivo del "
+                                 "minoritario ad alta P), regola di somma della A salvata.  Non cambia bolla e Sigma (Dyson "
+                                 "ricostruito).  Spento di default (2026-10-20)"),
+    ("omega-per-row", False,     "pairbuild --omega-per-row: ogni riga Q della bolla integrata sulla propria griglia in Omega "
+                                 "(reticolo + finestre a 0 e alla sua soglia) e interpolata su quella comune.  Con 76 righe "
+                                 "~4x meno fette per riga; identita' con static_gamma invariata entro 0.005 delta "
+                                 "(2026-10-07)"),
+    ("skip-guard-rows", False,   "pairbuild --skip-guard-rows: le righe Q >= uv-guard-lambda x Lambda non vengono integrate "
+                                 "(con la guardia pair_gamma non usa la bolla numerica su quelle righe) (2026-10-07)"),
     ("taper-qfreeze", 0.0,       "pair_gamma --residual-taper-qfreeze: per Q < F qff il taper del residuo e' quello "
                                  "della riga F qff.  0 = taper mobile (produzione).  1 = gara qff / Q ~ 0 senza la "
                                  "pendenza spuria del taper (a P = 0.85 valeva +4.5 delta a favore di Q ~ 0), riga "
@@ -253,6 +339,11 @@ CONFIG = [
     ("omega-pauli-step", 0.0,    "impi_table: blocco uniforme di nodi Omega su |Omega| <= |mu_up - mu_dn| + 0.1 con questo "
                                  "passo (env OMEGA_PAULI_STEP), dove i bordi della finestra di Pauli delle righe Q < qff "
                                  "scorrono: riduce l'errore della KK a Q piccolo (gara qff / Q ~ 0, ramo pBCS).  0 = spento"),
+    ("omega-dressed-step", 0.0,  "impi_table: blocco uniforme di nodi Omega con questo passo su [W_d - 10, W_d + 30], "
+                                 "W_d = mu_up - mu_dn - sigma0_up - sigma0_dn dalle cube (env OMEGA_DRESSED_STEP): ad alta P "
+                                 "il continuo vestito si accende con un gradino a ~|sigma0_dn| + 4 che si sposta con sigma0; "
+                                 "se cade in un buco della griglia (0.97 it8: nessun nodo in 106-109) il disco Q < qff "
+                                 "sbaglia fino a 3e-4.  0.1: disco entro 1e-5 dall'esatto (2026-10-27).  0 = spento"),
     ("sigma0-mode", "fermi",     "density --sigma0-mode-up/down: fermi (sigma0 = ReSigma(kF, 0): superficie di Fermi al "
                                  "kF libero, mu fisso) oppure density (spostamento costante scelto perche' n = "
                                  "(1 -+ P)/2, cioe' mu aggiustato a ogni iterazione).  density serve nel ramo pBCS ad "
@@ -263,6 +354,54 @@ CONFIG = [
                                  "+0.5-0.6% -> 0, int A at kF 1.2 -> 1.00).  Reporting only (2026-10-02)"),
     ("contact-tail", False,      "replace the tail beyond k_update_max with C/k^4 "
                                  "instead of freezing the seed values"),
+    ("high-k-internal-sigma0", False,
+                                 "density --high-k-internal-sigma0: nel modello di Sigma oltre k_update_max il "
+                                 "partner ha mu + sigma0 dell'altro spin, non mu nudo (2026-10-07)"),
+    ("sigma-cell-window", False, "env SIGMA_PN_CELL_WINDOW=1 per density: nella media angolare di Sigma i poli stretti del fermione "
+                                 "interno si integrano esattamente su celle intere di theta, con nodi concentrati sulla larghezza "
+                                 "vera (prima: finestra piu' stretta di una cella, pavimento 1e-3 in p -> righe a k grande non "
+                                 "convergenti in n_theta, gradino di k^4 n a k_update_max) (2026-10-08)"),
+    ("sigma-omega-union", False, "env SIGMA_PN_OMEGA_UNION=1 per density: l'integrale in Omega di Sigma sull'unione dei nodi della "
+                                 "tabella di coppia e della tabella del fermione (prima: trapezio sui soli nodi di coppia -> "
+                                 "ImSigma_up ondulata del 9%) (2026-10-08)"),
+    ("impi-no-sub", False,       "env IMPI_NO_SUB=1 per pairbuild: bolla senza la sottrazione A0 (griglia[A A] sugli stessi nodi, "
+                                 "niente parte analitica).  Banco 22 ott a 0.85: forma del disco uguale o migliore contro "
+                                 "l'esatto, ~2.3x piu' veloce (2026-10-26)"),
+    ("impi-sub-omega-min", 0.0, "env IMPI_SUB_OMEGA_MIN per pairbuild: sottrazione A0 della bolla solo per |Omega| >= "
+                                 "questo valore, A A da solo sotto (2026-11-02, banco 0.90: vicino a kF la sottrazione mette "
+                                 "una gobba lineare in Q, serve solo nel continuo vestito).  0 = ovunque"),
+    ("sigma-eps-ir", 0.0,        "env SIGMA_PN_EPS_IR per density: nodi in eps geometrici da +-valore al passo del nucleo (10 per "
+                                 "decade) nella media del partner di Sigma.  Contro la forza bruta (26 ott): ImSigma a |w| < 4e-3 "
+                                 "sbagliata del 20-90% a 0.98 e fino al 57% a 0.85 senza, 1-6% con 1e-7.  0 = spento"),
+    ("sigma-ring-eps-core", 0.0, "env SIGMA_PN_RING_EPS_CORE per density: passo del nucleo |eps|<=1 della griglia in energia delle "
+                                 "tabelle dei poli (0 = spento; 2e-3 consigliato: sui rami piatti del minoritario la finestra "
+                                 "esatta finiva fuori dal polo, livello di ImSigma_up +-3% con n_theta) (2026-10-08)"),
+    ("phi-energy-step", 0.0,    "env COHERENT_PHI_ENERGY_STEP e IMPI_PHI_ENERGY_STEP: nodi angolari del partner spaziati in "
+                                 "ENERGIA (dk = step (G + G_ref)/|dE/dk|) invece della finestra +-0.08/0.05 in k attorno a kF; "
+                                 "col minoritario piatto (v 0.087) la finestra copriva +-0.007 in energia e oltre l'angolo "
+                                 "era sottocampionato (gradino di ImPi a Omega~0.007).  0 = spento, 0.5 validato (2026-10-12)"),
+    ("partner-table", False,    "env IMPI_PARTNER_TABLE=1: la media angolare del partner nel residuo si tabula una volta "
+                                 "per riga Q su una griglia in nu = Omega - eps e si interpola (era ricalcolata per ogni "
+                                 "Omega: 95%% del residuo).  Stessi risultati entro 1e-3 delta, residuo ~5-10x piu' veloce (2026-10-12)"),
+    ("qp-z-local", False,       "env QP_Z_LOCAL=1 (solo bolla: il modello QP serve solo al controllo A0 e all'add-back): "
+                                 "residuo Z dalla pendenza della cella di ReSigma che contiene il polo, la stessa interpolazione "
+                                 "con cui il residuo ricostruisce A.  Col fit su |w-E|<=0.05 Z era 0.53 invece di 0.33 (maggioritario "
+                                 "a kF, P=0.90) e A0 lasciava 15-60%% del picco nel residuo; con Z locale e --qp-gamma-floor 1e-7 "
+                                 "resta 1-3%% (2026-10-12)"),
+    ("qp-gamma-floor", 0.0,      "pairbuild --qp-gamma-floor: pavimento della larghezza QP, unico per il controllo A0 del "
+                                 "residuo e per l'add-back analitico (0 = storico: eta della cube = 1e-3).  Il pavimento eta "
+                                 "su Gamma = Z (|ImSigma| + eta) allarga il controllo dove Z << 1 (minoritario a kF a P=0.90: "
+                                 "27x) e il picco stretto resta nel residuo su griglia; 1e-7 = larghezza vera (2026-10-09)"),
+    ("qp-branch-track", False,   "env QP_BRANCH_TRACK=1 per pairbuild: il ramo QP del modello A0 si segue in k a partire da kF "
+                                 "invece di prendere in ogni riga la radice piu' vicina a 0 (oltre k_update_max quella e' il "
+                                 "satellite occupato del modello di contatto: finta superficie di Fermi, scatto di P0p80_L6x) "
+                                 "(2026-10-07)"),
+    ("density-eta-tail-subtract", False,
+                                 "density --density-eta-tail-subtract: toglie dalla densita' riportata la coda lorentziana eta "
+                                 "dei poli QP sulla parte a griglia.  Solo misura (2026-10-08)"),
+    ("density-tail-model", False,
+                                 "density --density-tail-model: coda della densita' oltre k_update_max dal modello "
+                                 "stesso in forma chiusa invece di C/(2 k0^2).  Solo misura (2026-10-07)"),
 ]
 
 DEFAULTS = {k.replace("-", "_"): v for k, v, _ in CONFIG}
@@ -413,6 +552,18 @@ def main(argv=None):
             print(f"already at {start - 1}/{cfg['target']} iterations: nothing to do")
             return 0
 
+    if cfg["cube_k_max"] > 0.0:
+        # 2026-10-19: cube piu' grandi per il supporto in k (test/cube_extend.py, idempotente), PRIMA di leggere la
+        # fisica: q_table_max dipende da k_max della cuba
+        sys.path.insert(0, os.path.join(HERE, "test"))
+        import cube_extend
+        _wmax = cfg["cube_w_max"] if cfg["cube_w_max"] > 0.0 else cfg["cube_k_max"] ** 2
+        _dst = os.path.join(out, f"seed_kext_iter{start - 1:03d}")
+        _new = [cube_extend.ensure(p, _dst, cfg["cube_k_max"], _wmax) for p in (up, down)]
+        if _new != [up, down]:
+            print(f"[seed-kext] cube estese in {_dst}: k_max {cfg['cube_k_max']:g}, omega +-{_wmax:g}", flush=True)
+        up, down = _new
+
     # --- physics read off the cube, not configured ------------------------
     zu = np.load(up)
     zd = np.load(down)
@@ -449,6 +600,30 @@ def main(argv=None):
     with open(os.path.join(out, "config.json"), "w") as fh:
         json.dump(resolved, fh, indent=2, default=str)
 
+    if cfg["cube_eta"] > 0.0 or cfg["w_base_ir"] > 0.0:
+        # 2026-10-19: eta e nodi IR nelle cube di partenza (idempotente: le cube gia' a posto restano quelle)
+        sys.path.insert(0, os.path.join(HERE, "test"))
+        import cube_ir_regrid
+        seed_ir = os.path.join(out, f"seed_ir_iter{start - 1:03d}")
+        new = [cube_ir_regrid.ensure(p, seed_ir, eta=cfg["cube_eta"], w_ir=cfg["w_base_ir"],
+                                     w_top=cfg["w_base_ir_top"], ppd=cfg["w_base_ir_ppd"]) for p in (up, down)]
+        if new != [up, down]:
+            print(f"[seed-ir] cube riscritte in {seed_ir}: eta {cfg['cube_eta']:g}, nodi IR da "
+                  f"{cfg['w_base_ir']:g} a {cfg['w_base_ir_top']:g} ({cfg['w_base_ir_ppd']:g}/decade)", flush=True)
+        up, down = new
+    _tab_max = cfg["omega_tail_max"] if cfg["omega_tail_max"] > 0.0 else 240.0
+    if max(cfg["w_update_max"], -cfg["w_update_min"]) > _tab_max:
+        print(f"[warn] finestra di Sigma [{cfg['w_update_min']:g}, {cfg['w_update_max']:g}] oltre la tabella di coppia "
+              f"(+-{_tab_max:g}): Sigma(omega) li' perde il contributo delle coppie con |Omega| > {_tab_max:g}", flush=True)
+    q_pin_prev = None
+    if cfg["q_pin_cluster"] > 0.0:
+        if start > 1:
+            ds = os.path.join(out, f"iter{start - 1:03d}", "density", "density_summary.txt")
+            if os.path.exists(ds):
+                q_pin_prev = grab(open(ds).read(), "pair_q_selected ")
+        if q_pin_prev is None or not np.isfinite(q_pin_prev):
+            q_pin_prev = cfg["q_pin_cluster_center"] if cfg["q_pin_cluster_center"] > 0.0 else qff
+
     env = dict(os.environ)
     env["SIGMA_PN_PINTMAX"] = f"{cfg['pintmax']:g}"
     env["SIGMA_PN_RING_MODE"] = cfg["ring_mode"]
@@ -456,6 +631,8 @@ def main(argv=None):
     env["SIGMA_PN_Q_GL_N"] = str(cfg["q_gl_n"])
     if cfg["omega_pauli_step"] > 0:
         env["OMEGA_PAULI_STEP"] = f"{cfg['omega_pauli_step']:g}"
+    if cfg["omega_dressed_step"] > 0:
+        env["OMEGA_DRESSED_STEP"] = f"{cfg['omega_dressed_step']:g}"
     if cfg["impi_p_graded_min"] > 0:
         env["IMPI_P_GRADED_MIN"] = f"{cfg['impi_p_graded_min']:g}"
     if cfg["coherent_graded_min"] > 0:
@@ -463,6 +640,31 @@ def main(argv=None):
         env["COHERENT_PHI_GRADED_MIN"] = f"{cfg['coherent_graded_min']:g}"
     if cfg["qp_e_interp_k2"]:
         env["QP_E_INTERP_K2"] = "1"
+    if cfg["qp_control_rmax"] > 0.0:
+        env["QP_CONTROL_RMAX"] = f"{cfg['qp_control_rmax']:g}"
+    if cfg["qp_z_local"]:
+        env["QP_Z_LOCAL"] = "1"
+    if cfg["phi_energy_step"] > 0.0:
+        env["COHERENT_PHI_ENERGY_STEP"] = f"{cfg['phi_energy_step']:g}"
+        env["IMPI_PHI_ENERGY_STEP"] = f"{cfg['phi_energy_step']:g}"
+    if cfg["partner_table"]:
+        env["IMPI_PARTNER_TABLE"] = "1"
+    if cfg["qp_branch_track"]:
+        env["QP_BRANCH_TRACK"] = "1"
+    if cfg["sigma_anchor_qff"]:
+        env["SIGMA_ANCHOR_QFF"] = "1"
+    if cfg["sigma_cell_window"]:
+        env["SIGMA_PN_CELL_WINDOW"] = "1"
+    if cfg["sigma_omega_union"]:
+        env["SIGMA_PN_OMEGA_UNION"] = "1"
+    if cfg["sigma_ring_eps_core"] > 0.0:
+        env["SIGMA_PN_RING_EPS_CORE"] = f"{cfg['sigma_ring_eps_core']:g}"
+    if cfg["impi_no_sub"]:
+        env["IMPI_NO_SUB"] = "1"
+    if cfg["impi_sub_omega_min"] > 0.0:
+        env["IMPI_SUB_OMEGA_MIN"] = f"{cfg['impi_sub_omega_min']:g}"
+    if cfg["sigma_eps_ir"] > 0.0:
+        env["SIGMA_PN_EPS_IR"] = f"{cfg['sigma_eps_ir']:g}"
     if cfg["coherent_k_graded_n"] > 0:
         env["COHERENT_K_GRADED_N"] = str(cfg["coherent_k_graded_n"])
     env["COHERENT_PHI_PANELS"] = str(cfg["coherent_phi_panels"])
@@ -521,6 +723,10 @@ def main(argv=None):
         q_tail = smooth_multicenter_grid(2.2, q_table_max, tail_n,
                                          [3.0], [0.6], [6.0])
         q_grid = np.unique(np.concatenate([q_core, q_tail]))
+        if q_pin_prev is not None:
+            d_cl = np.geomspace(cfg["q_pin_cluster_min"], cfg["q_pin_cluster"], int(cfg["q_pin_cluster_n"]))
+            cl = np.concatenate([[q_pin_prev], q_pin_prev - d_cl, q_pin_prev + d_cl])
+            q_grid = np.unique(np.concatenate([q_grid, cl[(cl > 0.0) & (cl < q_table_max)]]))
 
         pb = os.path.join(itd, "pairbuild")
         feature_half_width = (
@@ -556,6 +762,12 @@ def main(argv=None):
                "--omega-feature-nodes", str(feature_nodes)]
         if cfg["lattice_n_tail"] > 0:
             cmd += ["--lattice-n-tail", str(cfg["lattice_n_tail"])]
+        if cfg["lattice_ir"] > 0.0:
+            cmd += ["--lattice-ir", f"{cfg['lattice_ir']:.15g}", "--lattice-ir-ppd", f"{cfg['lattice_ir_ppd']:.15g}"]
+        if cfg["omega_tail_max"] > 0.0:
+            cmd += ["--omega-tail-max", f"{cfg['omega_tail_max']:.15g}"]
+        if cfg["eps_lattice_n_tail"] > 0:
+            cmd += ["--eps-lattice-n-tail", str(cfg["eps_lattice_n_tail"])]
         if cfg["lattice_n_linear"] > 0:
             cmd += ["--lattice-n-linear", str(cfg["lattice_n_linear"])]
         if cfg["angular_feature_nodes"] >= 0:
@@ -568,6 +780,10 @@ def main(argv=None):
             cmd += ["--p-feature-mode", cfg["p_feature_mode"]]
         if cfg["impi_eps_union"] > 0:
             cmd += ["--eps-union-core", f"{cfg['impi_eps_union']:.15g}"]
+            # 2026-10-06: con il controllo analitico l'unione si combina con la finestra T = 0 (stesso
+            # ImPi termico, meno lavoro); senza, resta come in PROD_UNION (unione su tutti i nodi)
+            if cfg["impi_eps_window"] and cfg["control_analytic"]:
+                cmd += ["--eps-window-only"]
         elif cfg["impi_eps_window"]:
             cmd += ["--eps-window-only"]
         if abs(cfg["lattice_dw"] - 1.0e-3) > 1e-12:
@@ -594,8 +810,22 @@ def main(argv=None):
             cmd += ["--residual-taper-qfreeze", f"{cfg['taper_qfreeze']:.15g}"]
         if cfg["uv_guard_lambda"] > 0.0:
             cmd += ["--residual-qmax-lambda", f"{cfg['uv_guard_lambda']:.15g}"]
+        if cfg["uv_complement"] > 0.0:
+            cmd += ["--uv-complement", f"{cfg['uv_complement']:.15g}"]
+        if cfg["omega_per_row"]:
+            cmd += ["--omega-per-row"]
+        if cfg["skip_guard_rows"]:
+            cmd += ["--skip-guard-rows"]
+        if cfg["taper_sigma0"] > 0.0:
+            cmd += ["--taper-sigma0", f"{cfg['taper_sigma0']:.15g}"]
+        if cfg["ref_sigma0_shift"] > 0.0:
+            cmd += ["--ref-sigma0-shift", f"{cfg['ref_sigma0_shift']:.15g}"]
+        if cfg["taper_dressed_end"] > 0.0:
+            cmd += ["--taper-dressed-end", f"{cfg['taper_dressed_end']:.15g}"]
         if cfg["control_analytic"]:
             cmd += ["--control-analytic"]
+        if cfg["qp_gamma_floor"] > 0.0:
+            cmd += ["--qp-gamma-floor", f"{cfg['qp_gamma_floor']:.15g}"]
         fix = cfg["truncation_fix"]
         split = (fix != "none" or cfg["taper_mode"] != "qkin_cosine"
                  or cfg["taper_stop"] != 20.0 or cfg["im_sign_guard"] != "on")
@@ -623,7 +853,7 @@ def main(argv=None):
                  "--no-plots", "--impi-table-path", fixed,
                  "--kk-pad", "0", "--kk-oversample", "1", "--kk-tail", "zero",
                  "--kk-tail-alpha", "nan", "--kk-max-n", "0",
-                 "--eta-gamma", "0.002", "--im-inv-sign-guard", cfg["im_sign_guard"],
+                 "--eta-gamma", f"{cfg['eta_gamma']:.15g}", "--im-inv-sign-guard", cfg["im_sign_guard"],
                  "--reference-mode", "proxy_residual",
                  "--qp-residual-mode", "cross_inc", "--qpqp-source", "auto",
                  "--qpqp-xi-cutoff", "0.015", "--qpqp-n-p", "5000",
@@ -636,7 +866,15 @@ def main(argv=None):
                 + (["--residual-taper-qfreeze", f"{cfg['taper_qfreeze']:.15g}"]
                    if cfg["taper_qfreeze"] > 0.0 else [])
                 + (["--residual-qmax-lambda", f"{cfg['uv_guard_lambda']:.15g}"]
-                   if cfg["uv_guard_lambda"] > 0.0 else []))
+                   if cfg["uv_guard_lambda"] > 0.0 else [])
+                + (["--uv-complement", f"{cfg['uv_complement']:.15g}"]
+                   if cfg["uv_complement"] > 0.0 else [])
+                + (["--taper-sigma0", f"{cfg['taper_sigma0']:.15g}"]
+                   if cfg["taper_sigma0"] > 0.0 else [])
+                + (["--ref-sigma0-shift", f"{cfg['ref_sigma0_shift']:.15g}"]
+                   if cfg["ref_sigma0_shift"] > 0.0 else [])
+                + (["--taper-dressed-end", f"{cfg['taper_dressed_end']:.15g}"]
+                   if cfg["taper_dressed_end"] > 0.0 else []))
             with open(os.path.join(itd, "truncfix_pair.log"), "w") as fh:
                 for step in steps:
                     rc = subprocess.run(step, env=env, cwd=HERE, stdout=fh,
@@ -661,6 +899,28 @@ def main(argv=None):
             f"Q=qff -> "
             f"{float(t['ReInvGamma'][int(np.argmin(np.abs(q_t - qff))), iw]):.6f} | "
             f"nQ={q_t.size} ===")
+        # 2026-10-21: limite fisico della bolla 2D, |ImPi| <= 1/8 (continuo libero); oltre = spazzatura numerica
+        # (righe sottili ad alta energia campionate a caso: le esplosioni hp10 0.95 it5 e osL12)
+        if "ImPiNum" in t.files:
+            im_num = np.asarray(t["ImPiNum"], dtype=float)
+            wgt = (np.asarray(t["residual_omega_taper_weight"], dtype=float)
+                   if "residual_omega_taper_weight" in t.files else np.ones_like(im_num))
+            q_guard = (float(t["residual_qmax_lambda"]) * float(t["p_int_max"])
+                       if "residual_qmax_lambda" in t.files and float(t["residual_qmax_lambda"]) > 0.0 else np.inf)
+            rows_ok = (q_t > 1.0e-9) & (q_t < q_guard)
+            bad = (w_t[None, :] > 20.0) & (wgt > 0.05) & (im_num < -0.125 * 1.05) & rows_ok[:, None]
+            if bad.any():
+                worst = float(np.min(np.where(bad, im_num, 0.0)))
+                ib, jb = np.unravel_index(int(np.argmin(np.where(bad, im_num, 0.0))), im_num.shape)
+                log(f"=== iter {i} BUBBLE-BOUND: {int(bad.sum())} celle con ImPi < -1/8 (1+5%) su "
+                    f"{int(bad.any(axis=1).sum())} righe; peggiore {worst:+.3f} a Q={q_t[ib]:.3f} "
+                    f"Omega={w_t[jb]:.1f} ===")
+                if cfg["bubble_bound_stop"] > 0.0 and worst < -0.125 * (1.0 + cfg["bubble_bound_stop"]):
+                    log(f"=== iter {i}: BUBBLE-BOUND oltre la soglia ({cfg['bubble_bound_stop']:g}): run fermata "
+                        "prima della Sigma ===")
+                    return 1
+            else:
+                log(f"=== iter {i} BUBBLE-BOUND: ok (nessuna cella oltre -1/8) ===")
 
         dd, nc = os.path.join(itd, "density"), os.path.join(itd, "next_cubes")
         cmd = [sys.executable, "-m", "fflo.density",
@@ -679,8 +939,22 @@ def main(argv=None):
         if k_update_max > q_table_max - cfg["pintmax"] + 1e-12:
             # density would otherwise clip the override back to q_table_max - pintmax
             cmd.append("--allow-partial-q-support")
+        if cfg["pole_all_roots"]:
+            cmd.append("--pole-all-roots")
+        if cfg["high_k_dress"] != "none":
+            cmd += ["--high-k-dress", cfg["high_k_dress"]]
+        if cfg["pair_pole_deposit"]:
+            cmd.append("--pair-pole-deposit")
+        if cfg["sigma_tail_2d"]:
+            cmd.append("--sigma-tail-2d")
         if cfg["contact_tail"]:
             cmd.append("--density-contact-tail")
+        if cfg["high_k_internal_sigma0"]:
+            cmd.append("--high-k-internal-sigma0")
+        if cfg["density_tail_model"]:
+            cmd.append("--density-tail-model")
+        if cfg["density_eta_tail_subtract"]:
+            cmd.append("--density-eta-tail-subtract")
         if cfg["sigma0_mode"] != "fermi":
             cmd += ["--sigma0-mode-up", cfg["sigma0_mode"], "--sigma0-mode-down", cfg["sigma0_mode"]]
         if cfg["density_fine_pole"]:
@@ -692,6 +966,12 @@ def main(argv=None):
         if cfg["sigma_omega_dense_w"] > 0:
             cmd += ["--sigma-omega-dense-half-width", f"{cfg['sigma_omega_dense_w']:.15g}",
                     "--sigma-omega-dense-stride", str(cfg["sigma_omega_dense_stride"])]
+        if cfg["sigma_omega_ir"] > 0.0:
+            cmd += ["--sigma-omega-ir", f"{cfg['sigma_omega_ir']:.15g}"]
+        if cfg["w_update_min"] < 0.0:
+            cmd += ["--w-update-min", f"{cfg['w_update_min']:.15g}"]
+        if cfg["w_update_max"] > 0.0:
+            cmd += ["--w-update-max", f"{cfg['w_update_max']:.15g}"]
         cmd += ["--mix", f"{cfg['alpha']:g}", "1.0", "--out-dir", dd,
                 "--emit-cube-dir", nc, "--emit-cube-alpha", f"{cfg['alpha']:g}",
                 "--iteration-index", str(i), "--workers", str(cfg["workers"])]
@@ -711,6 +991,8 @@ def main(argv=None):
         contacts.append(pc)
         raw_shift = grab(txt, "pair_raw_thouless_shift ")
         q_sel = grab(txt, "pair_q_selected ")
+        if q_pin_prev is not None and np.isfinite(q_sel):
+            q_pin_prev = q_sel
         log(f"=== iter {i} PAIR: contact={pc:.6f} (x{ratio:.4f} vs previous) "
             f"shift={raw_shift:+.6f} Q={q_sel:.4f}"
             f"{' FROZEN=' + env['PAIR_SHIFT_FIXED'] if 'PAIR_SHIFT_FIXED' in env else ''} ===")
@@ -742,6 +1024,16 @@ def main(argv=None):
                 prune_old_iterations(out, i, int(cfg["prune_keep"]), log)
             except Exception as exc:  # disk hygiene must never kill the loop
                 log(f"=== iter {i} PRUNE: skipped ({exc}) ===")
+        else:
+            # 2026-10-07: con prune-keep 0 non si pota niente, ma le snap servono comunque (status, grafici)
+            try:
+                sys.path.insert(0, os.path.join(HERE, "test"))
+                import extract_snapshot
+                import extract_sigma
+                extract_snapshot.extract(out)
+                extract_sigma.extract(out)
+            except Exception as exc:  # diagnostics must never kill the loop
+                log(f"=== iter {i} SNAP: skipped ({exc}) ===")
 
     log("=== LOOP DONE ===")
     return 0

@@ -360,6 +360,44 @@ def parse_args() -> argparse.Namespace:
              "0 = spento (produzione).  2.5e-4 toglie le oscillazioni di ReGamma^-1 a Q piccolo (2026-10-03)",
     )
     p.add_argument(
+        "--ref-sigma0-shift", type=float, default=0.0,
+        help="proxy_residual: soglia del vuoto con le sigma0 delle cube (mu -> mu + sigma0 per spin, lette da "
+             "up/down_cube_path).  Le righe vestite seguono il vuoto spostato (esatto statico P = 0.90: entro 2 delta "
+             "per Q in [0, 7.4], il vuoto nudo fuori di 19-195 delta): col riferimento nudo il residuo porta un "
+             "gradino +1/8 fra le due soglie, largo |sigma0_up + sigma0_dn| (14-26 ad alta P), e il taper (posto "
+             "sulle energie nude) ne taglia la parte alta.  Qui quella parte torna con KK analitica esatta, "
+             "KK[ImD (1 - w)] con D = Gamma_rif^-1(mu + sigma0) - Gamma_rif^-1(mu); dove il taper non tocca il "
+             "gradino non cambia nulla.  1 = solo il vuoto g0^-1; 2 = T-matrice libera intera (anche i bordi di "
+             "Pauli del mare maggioritario, che nel vestito sono spostati come la soglia).  Righe della guardia UV: "
+             "riferimento spostato.  0 = spento (2026-10-06)",
+    )
+    p.add_argument(
+        "--taper-sigma0", type=float, default=0.0,
+        help="taper qcut sulle energie vestite: in _qcut_end mu -> mu + sigma0 (cube).  La bolla numerica perde "
+             "supporto in p alle energie delle cube, spostate di |sigma0_up + sigma0_dn| (14-26 ad alta P) rispetto "
+             "a quelle nude su cui il taper era tarato: col taper nudo si butta residuo ancora intero.  "
+             "0 = spento (2026-10-06)",
+    )
+    p.add_argument(
+        "--taper-dressed-end", type=float, default=0.0,
+        help="fine del taper qcut a soglia VESTITA + X (Omega = Q_taper^2/2 - (mu_up + sigma0_up) - (mu_dn + sigma0_dn) "
+             "+ X, sigma0 dalle cube), mai oltre la fine nuda 2 Lambda^2 - 5 - mu.  Ad alta P (|sigma0| ~ 65-90) fra la "
+             "soglia vestita e ~60 sopra la bolla vestita differisce davvero dal vuoto spostato (ramo repulsivo a +3, "
+             "peso 0.96) e va tenuta; oltre Lambda^2 + |sigma0| la bolla numerica perde il ramo (rumore).  La fine nuda "
+             "fissa butta la prima (Lambda 6: g -0.05) o tiene il secondo (Lambda >= 10: gara rovesciata, esplosione).  "
+             "X ~ 60-80 con Lambda^2 > X: offline 0.97 Lambda 8/10/12 -> g 1.706/1.708/1.704, esatto 1.7005.  "
+             "0 = spento (2026-10-21)",
+    )
+    p.add_argument(
+        "--uv-complement", type=float, default=0.0,
+        help="aggiunge a ImPi_num il complemento |p| > Lambda (p = momento del maggioritario, come nella bolla "
+             "numerica) di particelle libere con mu -> mu + sigma0: -(1/8) x frazione del cerchio di energia fuori "
+             "dal disco |p| <= Lambda.  La bolla perde supporto in p da Omega = 2 (Lambda - Q/2)^2 + Q^2/2 - mu'; "
+             "per Q >~ 0.7 Lambda succede dentro il continuo spostato (deriva di -5..-23 delta delle righe a Q grande "
+             "e salto dove la guardia incolla Gamma0).  Con la guardia UV le righe guardate usano solo questa parte "
+             "analitica.  0 = spento (2026-10-06)",
+    )
+    p.add_argument(
         "--residual-omega-taper-mode",
         choices=("cosine", "hard", "none", "qkin_cosine", "qkin_hard", "qcut_cosine"),
         default="cosine",
@@ -548,6 +586,8 @@ def build_residual_omega_taper(
 
 # Lambda della bolla numerica (p_cutoff della tabella ImPi), letto da main(): serve al taper qcut
 _TAPER_P_CUT = 4.0
+_TAPER_SIGMA0 = (0.0, 0.0)   # (sigma0_up, sigma0_dn) con --taper-sigma0, altrimenti zero
+_TAPER_DRESSED = (0.0, 0.0, 0.0)   # (X, sigma0_up, sigma0_dn) con --taper-dressed-end X, altrimenti X = 0 (spento)
 
 
 def _qcut_end(q, mu_up: float, mu_dn: float, width: float):
@@ -558,11 +598,22 @@ def _qcut_end(q, mu_up: float, mu_dn: float, width: float):
     Omega ~ 30 per Q <= 2, 48 a Q = 4, 114 a Q = 8); fine = quel valore - 5 (2026-10-04, corretto: la prima
     versione usava la shell completa, Q^2/2 + 2 (Lambda - Q/2)^2, che a Q >~ 1.5 tagliava il continuo)."""
     q = np.asarray(q, dtype=float)
+    mu_up_bare, mu_dn_bare = float(mu_up), float(mu_dn)
+    # --taper-sigma0: energie vestite, mu -> mu + sigma0 (la bolla vestita perde supporto |sigma0| piu' in alto)
+    mu_up = float(mu_up) + float(_TAPER_SIGMA0[0])
+    mu_dn = float(mu_dn) + float(_TAPER_SIGMA0[1])
     kf_up = np.sqrt(max(float(mu_up), 0.0))
     starve = q ** 2 - float(mu_up) - float(mu_dn) + 2.0 * _TAPER_P_CUT ** 2 - 5.0
     # mai prima della fine del vecchio qkin (e2 + 20): con la sfumatura larga width <= 20, w_qcut >= w_qkin
     # a ogni (Q, Omega), cioe' qcut tiene sempre almeno tanto residuo (continuo) quanto qkin
-    return np.maximum(starve, (q + kf_up) ** 2 - float(mu_dn) + max(20.0, float(width)))
+    floor = (q + kf_up) ** 2 - float(mu_dn) + max(20.0, float(width))
+    end = np.maximum(starve, floor)
+    if float(_TAPER_DRESSED[0]) > 0.0:
+        # --taper-dressed-end (2026-10-21): fine a soglia vestita + X, mai oltre la fine nuda, mai sotto il pavimento qkin
+        end_d = (0.5 * q ** 2 - (mu_up_bare + float(_TAPER_DRESSED[1])) - (mu_dn_bare + float(_TAPER_DRESSED[2]))
+                 + float(_TAPER_DRESSED[0]))
+        end = np.minimum(end, np.maximum(end_d, floor))
+    return end
 
 
 def build_residual_qkin_taper(
@@ -770,6 +821,95 @@ def reference_kk_fine_correction(
     return kk_pv_linear_at(xf, d, omega)
 
 
+def _cube_sigma0(path: str) -> float:
+    """sigma0 (modo di Fermi) salvata nella cube."""
+    if not str(path).strip() or not Path(path).exists():
+        raise FileNotFoundError(f"cube per sigma0 non trovata: {path!r}")
+    with np.load(path, allow_pickle=True) as d:
+        if "sigma0" not in d.files:
+            raise KeyError(f"la cube {path} non ha sigma0")
+        return float(np.asarray(d["sigma0"]).reshape(-1)[0])
+
+
+def uv_complement_im(q_value: float, omega: np.ndarray, *, mu_up_s: float, mu_dn_s: float,
+                     cutoff: float) -> np.ndarray:
+    """ImPi delle coppie con |p| > Lambda (p = maggioritario) per particelle libere a mu + sigma0 (2026-10-06).
+
+    Energia di coppia p^2 + |Q - p|^2 - mu'_up - mu'_dn = Omega: cerchio di raggio r, 2 r^2 = Omega + mu' - Q^2/2,
+    centrato in Q/2 nel piano di p.  Il punto di angolo t ha |p|^2 = Q^2/4 + r^2 + Q r cos t, fuori dal disco per
+    cos t > c = (Lambda^2 - Q^2/4 - r^2) / (Q r): frazione arccos(c)/pi.  Il vuoto intero vale -1/8 (g0_inverse).
+    Nessun blocco di Pauli: il maggioritario fuori dal disco e' sopra kF, il minoritario ha mu' < 0 ad alta P."""
+    w = np.asarray(omega, dtype=float)
+    q = float(q_value)
+    lam = float(cutoff)
+    r2 = 0.5 * (w + float(mu_up_s) + float(mu_dn_s) - 0.5 * q * q)
+    out = np.zeros_like(w)
+    on = r2 > 0.0
+    r = np.sqrt(r2[on])
+    if q > 1.0e-12:
+        c = (lam * lam - 0.25 * q * q - r * r) / (q * r)
+        frac = np.arccos(np.clip(c, -1.0, 1.0)) / np.pi
+    else:
+        frac = (r > lam).astype(float)
+    out[on] = -0.125 * frac
+    return out
+
+
+def ref_shift_im(x: np.ndarray, *, q_value: float, eps0: float, mu_up: float, mu_dn: float, mu_up_s: float,
+                 mu_dn_s: float, eta_gamma: float, full: bool) -> np.ndarray:
+    """ImD, D = Gamma_rif^-1(mu + sigma0) - Gamma_rif^-1(mu).  full = False: solo il vuoto g0^-1 (gradino -1/8 fra
+    le due soglie); full = True: T-matrice libera intera (vuoto + bordi di Pauli del mare maggioritario, che nel
+    vestito stanno anch'essi spostati di |sigma0_up + sigma0_dn|)."""
+    x = np.asarray(x, dtype=float)
+    kw = dict(q=float(q_value), eps0=float(eps0), eta_gamma=float(eta_gamma))
+    a = g0_inverse(x, mu_up=float(mu_up_s), mu_dn=float(mu_dn_s), **kw)
+    b = g0_inverse(x, mu_up=float(mu_up), mu_dn=float(mu_dn), **kw)
+    if full:
+        a = a - proxy_medium_pi_from_gamma(x, mu_up=float(mu_up_s), mu_dn=float(mu_dn_s), **kw)
+        b = b - proxy_medium_pi_from_gamma(x, mu_up=float(mu_up), mu_dn=float(mu_dn), **kw)
+    return np.imag(a) - np.imag(b)
+
+
+def sigma0_shift_restore(
+    omega: np.ndarray, *, q_value: float, eps0: float, mu_up: float, mu_dn: float, mu_up_s: float,
+    mu_dn_s: float, eta_gamma: float, taper_mode: str, taper_start: float, taper_stop: float,
+    taper_q: float, full: bool = False, step: float = 5.0e-3, edge_step: float = 2.5e-4, half_width: float = 0.1,
+) -> tuple[np.ndarray, np.ndarray]:
+    """(KK[ImD (1 - w)], ImD (1 - w)) sulla griglia nativa, D da ref_shift_im (2026-10-06).
+
+    Gamma^-1 col riferimento spostato = Gamma^-1 attuale + KK[ImD (1 - w)] + i ImD (1 - w), perche' D e'
+    analitica nel semipiano superiore e va a zero: KK[ImD] = ReD esatta.  ImD vive fra i bordi nudi e spostati
+    (soglia, bordi di Pauli; larghi eta): si integra su una griglia fine (passo `step`, `edge_step` a
+    +-half_width dai bordi) ristretta a dove 1 - w > 0.  Dove il taper non tocca quei bordi non cambia nulla."""
+    omega = np.asarray(omega, dtype=float)
+    q = float(q_value)
+    kw = dict(mode=taper_mode, start=float(taper_start), stop=float(taper_stop), mu_up=float(mu_up),
+              mu_dn=float(mu_dn))
+    dkw = dict(q_value=q, eps0=float(eps0), mu_up=float(mu_up), mu_dn=float(mu_dn), mu_up_s=float(mu_up_s),
+               mu_dn_s=float(mu_dn_s), eta_gamma=float(eta_gamma), full=bool(full))
+    e_s = reference_edges(q, float(mu_up_s), float(mu_dn_s))
+    e_b = reference_edges(q, float(mu_up), float(mu_dn))
+    edges = e_s + e_b if full else [e_s[0], e_b[0]]   # [0] = soglia del vuoto
+    cut = [float(x) for x in _taper_breakpoints(float(taper_q), **kw)]
+    w_lo = min([x for x in cut if np.isfinite(x)], default=np.inf)   # sotto il primo gomito del taper 1 - w = 0
+    lo = max(min(edges) - 50.0 * float(eta_gamma), w_lo - 1.0)
+    hi = max(edges) + 50.0 * float(eta_gamma)
+    if hi <= lo:
+        return np.zeros_like(omega), np.zeros_like(omega)
+    im_native = ref_shift_im(omega, **dkw) * (1.0 - _taper_weight_on_grid(float(taper_q), omega, **kw))
+    blocks = [np.arange(lo, hi + 0.5 * step, step)]
+    for e in edges:
+        if lo - half_width < e < hi + half_width:
+            blocks.append(np.arange(e - half_width, e + half_width + 0.5 * edge_step, edge_step))
+    xf = np.unique(np.concatenate(blocks + [np.asarray([x for x in cut if lo < x < hi], dtype=float)]))
+    f = ref_shift_im(xf, **dkw) * (1.0 - _taper_weight_on_grid(float(taper_q), xf, **kw))
+    if not np.any(np.abs(f) > 0.0):
+        return np.zeros_like(omega), np.zeros_like(omega)
+    f[0] = 0.0
+    f[-1] = 0.0
+    return kk_pv_linear_at(xf, f, omega), im_native
+
+
 def kk_on_tapered_residual_native(
     omega_grid: np.ndarray,
     delta_im_raw: np.ndarray,
@@ -913,6 +1053,30 @@ def main() -> None:
         float(np.sqrt(max(float(mu_up), 0.0))) - float(np.sqrt(max(float(mu_dn), 0.0))))
     # q usata dal taper, riga per riga (= q se il congelamento e' spento)
     q_taper = np.maximum(np.asarray(q_grid, dtype=float), max(taper_q_freeze, 0.0))
+    # vuoto spostato dalle sigma0 delle cube (--ref-sigma0-shift, --uv-complement)
+    shift_on = float(args.ref_sigma0_shift) > 0.0
+    shift_full = float(args.ref_sigma0_shift) >= 2.0
+    comp_on = float(args.uv_complement) > 0.0
+    taper_sig_on = float(args.taper_sigma0) > 0.0
+    dressed_end_on = float(args.taper_dressed_end) > 0.0
+    sigma0_up_used = sigma0_dn_used = 0.0
+    if shift_on or comp_on or taper_sig_on or dressed_end_on:
+        if reference_mode_used != "proxy_residual":
+            raise ValueError("--ref-sigma0-shift / --uv-complement / --taper-sigma0 valgono solo con proxy_residual")
+        if shift_on and not (kk_max_n is None and float(args.kk_pad) == 0.0 and kk_tail_alpha_used is None):
+            raise ValueError("--ref-sigma0-shift vale solo con la KK nativa (kk_max_n/kk_pad/kk_tail_alpha spenti)")
+        sigma0_up_used = _cube_sigma0(str(meta.get("up_cube_path", "")))
+        sigma0_dn_used = _cube_sigma0(str(meta.get("down_cube_path", "")))
+        print(f"[info] sigma0     : up {sigma0_up_used:+.6g}, down {sigma0_dn_used:+.6g} (dalle cube); "
+              f"spostamento riferimento {'on' if shift_on else 'off'}, complemento |p| > Lambda {'on' if comp_on else 'off'}, "
+              f"taper sulle energie vestite {'on' if taper_sig_on else 'off'}")
+    mu_up_s = float(mu_up) + sigma0_up_used
+    mu_dn_s = float(mu_dn) + sigma0_dn_used
+    global _TAPER_SIGMA0
+    _TAPER_SIGMA0 = (sigma0_up_used, sigma0_dn_used) if taper_sig_on else (0.0, 0.0)
+    global _TAPER_DRESSED
+    _TAPER_DRESSED = ((float(args.taper_dressed_end), sigma0_up_used, sigma0_dn_used) if dressed_end_on
+                      else (0.0, 0.0, 0.0))
     global _TAPER_P_CUT
     _TAPER_P_CUT = float(p_cutoff)
     if taper_mode_req.startswith(("qkin_", "qcut_")):
@@ -1024,6 +1188,8 @@ def main() -> None:
         print("[warn] --ref-kk-fine-step ignorato: vale solo con la KK nativa (kk_max_n/kk_pad/kk_tail_alpha spenti)")
     ref_kk_fine_table = np.zeros_like(im_pi_num)  # correzione applicata a ReDeltaPiResidual (0 se spenta)
     n_uv_guard = 0
+    uv_comp_table = np.zeros_like(im_pi_num)
+    shift_restore_table = np.zeros_like(im_pi_num)
 
     for iq, qv in enumerate(q_grid):
         residual_taper_weight_i = (
@@ -1155,12 +1321,27 @@ def main() -> None:
 
         else:  # proxy_residual
             inv_gamma_ref_i = inv_gamma_ref_proxy_i
-            delta_im_i_raw = np.asarray(im_pi_num[iq], dtype=float) - np.imag(pi_ref_i)
+            im_comp_i = (uv_complement_im(float(qv), omega_grid, mu_up_s=mu_up_s, mu_dn_s=mu_dn_s,
+                                          cutoff=float(p_cutoff)) if comp_on else np.zeros_like(omega_grid))
+            uv_comp_table[iq] = im_comp_i
+            delta_im_i_raw = np.asarray(im_pi_num[iq], dtype=float) + im_comp_i - np.imag(pi_ref_i)
             uv_guarded_i = (float(args.residual_qmax_lambda) > 0.0
                             and float(qv) >= float(args.residual_qmax_lambda) * float(p_cutoff))
             if uv_guarded_i:
-                # fuori dal supporto della bolla numerica: Gamma = Gamma0 (residuo nullo, KK nulla)
-                delta_im_i_raw = np.zeros_like(delta_im_i_raw)
+                # oltre la guardia si butta la parte numerica.  Senza opzioni: Gamma = Gamma0 nuda (residuo nullo).
+                # Con lo spostamento: Gamma0 spostata (residuo -ImD; la KK sotto + il ripristino del taper danno D).
+                # Col complemento: vuoto spostato puro, cerchio intero di particelle libere (per Q >= 2 Lambda il
+                # partner ha |Q - p| >= Lambda; il disco |p| <= Lambda tocca ancora il cerchio, quindi il solo
+                # complemento |p| > Lambda sarebbe incompleto): residuo -ImD - ImPi_med
+                if shift_on or comp_on:
+                    # shift 2: T-matrice libera spostata intera; complemento (shift < 2): vuoto spostato puro;
+                    # shift 1: vuoto spostato + mezzo nudo
+                    im_d_i = ref_shift_im(omega_grid, q_value=float(qv), eps0=float(eps0), mu_up=float(mu_up),
+                                          mu_dn=float(mu_dn), mu_up_s=mu_up_s, mu_dn_s=mu_dn_s,
+                                          eta_gamma=float(eta_gamma_used), full=shift_full)
+                    delta_im_i_raw = -im_d_i - (np.imag(pi_proxy_med_i) if (comp_on and not shift_full) else 0.0)
+                else:
+                    delta_im_i_raw = np.zeros_like(delta_im_i_raw)
                 n_uv_guard += 1
             delta_im_i = delta_im_i_raw * residual_taper_weight_i
             if kk_max_n is None and float(args.kk_pad) == 0.0 and kk_tail_alpha_used is None:
@@ -1184,6 +1365,17 @@ def main() -> None:
                     )
                     ref_kk_fine_table[iq] = corr_i
                     delta_re_i = delta_re_i + corr_i
+                if shift_on:
+                    # la parte del gradino fra soglia nuda e spostata che il taper ha tolto torna con KK esatta
+                    re_c, im_c = sigma0_shift_restore(
+                        omega_grid, q_value=float(qv), eps0=float(eps0), mu_up=float(mu_up), mu_dn=float(mu_dn),
+                        mu_up_s=mu_up_s, mu_dn_s=mu_dn_s, eta_gamma=float(eta_gamma_used),
+                        taper_mode=residual_taper_mode_used, taper_start=float(residual_taper_start),
+                        taper_stop=float(residual_taper_stop), taper_q=float(q_taper[iq]), full=shift_full,
+                    )
+                    shift_restore_table[iq] = re_c
+                    delta_re_i = delta_re_i - re_c
+                    delta_im_i = delta_im_i - im_c
             else:
                 delta_re_i = kk_on_residual(
                     omega_grid,
@@ -1268,6 +1460,14 @@ def main() -> None:
         residual_taper_q=q_taper.astype(np.float64),
         residual_qmax_lambda=np.array(float(args.residual_qmax_lambda), dtype=np.float64),
         n_uv_guard_rows=np.array(int(n_uv_guard), dtype=np.int64),
+        ref_sigma0_shift=np.array(float(args.ref_sigma0_shift), dtype=np.float64),
+        taper_sigma0=np.array(float(args.taper_sigma0), dtype=np.float64),
+        taper_dressed_end=np.array(float(args.taper_dressed_end), dtype=np.float64),
+        uv_complement=np.array(float(args.uv_complement), dtype=np.float64),
+        sigma0_up_used=np.array(float(sigma0_up_used), dtype=np.float64),
+        sigma0_dn_used=np.array(float(sigma0_dn_used), dtype=np.float64),
+        ImPiUVComplement=uv_comp_table.astype(np.float64),
+        ReSigma0ShiftRestore=shift_restore_table.astype(np.float64),
         ReInvGammaReference=re_inv_gamma_ref.astype(np.float64),
         ImInvGammaReference=im_inv_gamma_ref.astype(np.float64),
         ReInvGamma=re_inv_gamma.astype(np.float64),

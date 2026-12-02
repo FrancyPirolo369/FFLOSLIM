@@ -1,0 +1,13 @@
+P0p30_d1e6x it8 Sigma_down(k = 0.8367) coppia prod: Q* = 1.04778 qff, shift +0.0197286, Q fino a 19.03 (1606 nodi)
+   w = +1.0e-05: ImSigma -1.819989e-04
+   w = -1.0e-05: ImSigma -1.910110e-04
+   w = +1.0e-04: ImSigma -3.612503e-03
+   w = -1.0e-04: ImSigma -3.034123e-03
+   w = +1.0e-03: ImSigma -1.911788e-02
+   w = -1.0e-03: ImSigma -1.846163e-02
+   w = +1.0e-02: ImSigma -6.469442e-02
+   w = -1.0e-02: ImSigma -4.958718e-02
+
+real	3m15,171s
+user	6m3,567s
+sys	0m0,956s

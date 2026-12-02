@@ -581,6 +581,31 @@ def _phi_from_partner_k(p: float, q: float, k_value: float, routing: str) -> flo
     return float(np.arccos(np.clip(cos_phi, -1.0, 1.0)))
 
 
+
+def partner_energy_k_nodes(k, E, G, *, g_ref: float, step: float, e_max: float,
+                           dk_min: float = 1.0e-5, dk_max: float = 0.05, n_max: int = 4000) -> np.ndarray:
+    """Partner momenta for the angular quadrature, spaced in ENERGY (2026-10-12).
+
+    The partner QP ridge has width ~ (G(k) + g_ref) in energy, i.e. (G + g_ref)/|dE/dk| in k.  A fixed window in k
+    (+-0.08 around kF) covers only +-v_F 0.08 in energy: for the minority at P = 0.90 (v_F = 0.087) that is +-0.007,
+    and beyond it the coarse Gauss-Legendre panel aliases the ridge (step of the add-back at Omega ~ 0.007, 0.2 delta
+    error at Omega = 0.005).  Here consecutive nodes differ by dk = step (G + g_ref) / |dE/dk| over all k where
+    |E| <= e_max; g_ref is the narrowest width of the other line (the ridge of the pair is never narrower)."""
+    k = np.asarray(k, dtype=float); E = np.asarray(E, dtype=float); G = np.asarray(G, dtype=float)
+    ok = np.isfinite(E) & np.isfinite(G) & (np.abs(E) <= float(e_max))
+    if not np.any(ok):
+        return np.zeros(0)
+    dE = np.gradient(E, k)
+    i0, i1 = int(np.flatnonzero(ok)[0]), int(np.flatnonzero(ok)[-1])
+    x, x_end, out = float(k[i0]), float(k[i1]), []
+    while x <= x_end and len(out) < int(n_max):
+        out.append(x)
+        v = abs(float(np.interp(x, k, dE)))
+        g = max(float(np.interp(x, k, G)), 0.0) + float(g_ref)
+        x += float(np.clip(float(step) * g / max(v, 1.0e-9), dk_min, dk_max))
+    return np.asarray(out, dtype=float)
+
+
 def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
     clean = []
     for a, b in intervals:
@@ -695,6 +720,7 @@ def build_phipanel_geometry_cache(
     k_feature_n_local: int = 31,
     k_feature_half_width: float = 0.05,
     graded_min: float | None = None,
+    partner_k_nodes: np.ndarray | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]], float, int]:
     """Composite phi quadrature with local panels where k_-(phi) crosses kF.
 
@@ -732,7 +758,28 @@ def build_phipanel_geometry_cache(
         nodes: list[float] = []
         weights: list[float] = []
 
-        if abs(pf) <= 1.0e-14 or qf <= 1.0e-14:
+        pk = None
+        if partner_k_nodes is not None and abs(pf) > 1.0e-14 and qf > 1.0e-14:
+            kk_all = np.asarray(partner_k_nodes, dtype=float)
+            pk = kk_all[(kk_all > abs(pf - qf)) & (kk_all < pf + qf)]
+            if pk.size < 2:
+                pk = None
+        if pk is not None:
+            # partner_k_nodes (2026-10-12): nodes at the given partner momenta (energy-adapted), trapezoid in phi
+            # between them, Gauss-Legendre outside the covered arc
+            sgn = 1.0 if str(routing).strip().lower() == "sum" else -1.0
+            cphi = sgn * (pk * pk - pf * pf - qf * qf) / (2.0 * pf * qf) if sgn > 0 else (pf * pf + qf * qf - pk * pk) / (2.0 * pf * qf)
+            phis = np.unique(np.arccos(np.clip(cphi, -1.0, 1.0)))
+            a, b = float(phis[0]), float(phis[-1])
+            _add_gauss_legendre_panel(nodes, weights, 0.0, a, regular_n)
+            wloc = np.zeros_like(phis)
+            dph = np.diff(phis)
+            wloc[:-1] += 0.5 * dph
+            wloc[1:] += 0.5 * dph
+            nodes.extend(phis.tolist())
+            weights.extend((2.0 * wloc).tolist())
+            _add_gauss_legendre_panel(nodes, weights, b, np.pi, regular_n)
+        elif abs(pf) <= 1.0e-14 or qf <= 1.0e-14:
             nodes.append(0.0)
             weights.append(2.0 * np.pi)
         else:

@@ -1,0 +1,10 @@
+   riga liscia: anello, Q* = 1.03949 qff, righe abbassate 0, finestre [1.019, 1.077] rms 3.6e-6
+P0p30_d1e6x it8 Sigma_down(k = 0.8367) coppia liscia: Q* = 1.03949 qff, shift +0.0197240, Q fino a 19.03 (2070 nodi)
+   w = +1.0e-05: ImSigma -3.255258e-04
+   w = -1.0e-05: ImSigma -3.698662e-04
+   w = +1.0e-04: ImSigma -5.202329e-03
+   w = -1.0e-04: ImSigma -4.666591e-03
+   w = +1.0e-03: ImSigma -2.216395e-02
+   w = -1.0e-03: ImSigma -2.163180e-02
+   w = +1.0e-02: ImSigma -6.779904e-02
+   w = -1.0e-02: ImSigma -5.285184e-02

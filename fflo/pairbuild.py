@@ -70,6 +70,20 @@ def parse_args() -> argparse.Namespace:
                              "profilo viene riscalato per tenere la stessa larghezza.  2.5e-4 "
                              "risolve il polo del minoritario a kF ad alta P (larghezza 2 Z eta)")
     parser.add_argument("--lattice-n-tail", type=int, default=0)
+    parser.add_argument("--lattice-ir", type=float, default=0.0,
+                        help="impi_table --lattice-ir: nodi geometrici +-[ir, dw) in Omega ed eps (0 = spento, "
+                             "2026-10-19, per subcritical delta piccolo)")
+    parser.add_argument("--lattice-ir-ppd", type=float, default=6.0, help="nodi per decade di --lattice-ir")
+    parser.add_argument("--omega-tail-max", type=float, default=240.0,
+                        help="impi_table --omega-tail-max: estremo +-Omega della tabella di coppia (2026-10-19; prima "
+                             "fisso a 240).  Sigma(omega) usa Gamma per Omega fra 0 e omega: la finestra di aggiornamento "
+                             "di Sigma non deve superarlo")
+    parser.add_argument(
+        "--eps-lattice-n-tail",
+        type=int,
+        default=0,
+        help="Override only the internal epsilon-lattice tail; 0 follows --lattice-n-tail.",
+    )
     parser.add_argument("--p-nodes", type=int, default=0)
     parser.add_argument("--p-feature-width", type=float, default=float("nan"))
     parser.add_argument("--p-feature-nodes", type=int, default=-1)
@@ -146,6 +160,22 @@ def parse_args() -> argparse.Namespace:
                              "graduata se PHIPANEL_GRADED_MIN > 0) (2026-10-02)")
     parser.add_argument("--residual-qmax-lambda", type=float, default=0.0,
                         help="pair_gamma --residual-qmax-lambda: righe con Q >= F Lambda usano solo Gamma0 (0 = spento)")
+    parser.add_argument("--omega-per-row", action="store_true",
+                        help="impi_table --omega-per-row: ogni riga sulla propria griglia in Omega, interpolata su "
+                             "quella comune (~4x piu' veloce con molte righe) (2026-10-07)")
+    parser.add_argument("--skip-guard-rows", action="store_true",
+                        help="impi_table --skip-q-min F Lambda con F = --residual-qmax-lambda: le righe della guardia UV "
+                             "non vengono integrate (pair_gamma non le usa) (2026-10-07)")
+    parser.add_argument("--uv-complement", type=float, default=0.0,
+                        help="pair_gamma --uv-complement: complemento |p| > Lambda col vuoto spostato da sigma0 "
+                             "(0 = spento) (2026-10-06)")
+    parser.add_argument("--taper-sigma0", type=float, default=0.0,
+                        help="pair_gamma --taper-sigma0: taper qcut sulle energie vestite (0 = spento) (2026-10-06)")
+    parser.add_argument("--taper-dressed-end", type=float, default=0.0,
+                        help="pair_gamma --taper-dressed-end X: fine del taper a soglia vestita + X (0 = spento) (2026-10-21)")
+    parser.add_argument("--ref-sigma0-shift", type=float, default=0.0,
+                        help="pair_gamma --ref-sigma0-shift: riferimento col vuoto spostato da sigma0 (1 = vuoto, "
+                             "2 = T-matrice libera intera; 0 = spento) (2026-10-19)")
     parser.add_argument("--residual-taper-qfreeze", type=float, default=0.0,
                         help="pair_gamma --residual-taper-qfreeze: per Q < F qff il taper del residuo e' quello "
                              "della riga F qff (0 = mobile, produzione) (2026-10-03)")
@@ -358,7 +388,7 @@ def main() -> None:
             "--q-feature-half-width", "0", "--q-feature-n-local", "0",
             "--q-extra-points", q_extra, "--q-pre-feature-n", "0",
             "--omega-min", "-12", "--omega-max", "12", "--n-omega", "101",
-            "--omega-tail-max", "240", "--omega-tail-n", "10",
+            "--omega-tail-max", f"{float(args.omega_tail_max):.15g}", "--omega-tail-n", "10",
             "--omega-tail-side", "symmetric", "--omega-grid-mode", "lattice",
             "--lattice-dw", f"{lattice_dw:.15g}", "--lattice-n-linear", lattice_linear,
             "--lattice-n-tail", lattice_tail,
@@ -383,11 +413,16 @@ def main() -> None:
             "--angular-mode", "phipanel", "--n-kquad", angular_nodes,
             "--kquad-chunk-size", "4", "--kquad-kf-feature",
             "--kquad-feature-n-local", angular_feature_nodes,
-            "--kquad-feature-half-width", "0.05",
+            "--kquad-feature-half-width", os.environ.get("IMPI_KQUAD_FEATURE_HW", "0.05"),  # 2026-10-12: env per i test
             "--qp-lorentzian-cv", "none", "--routing", "difference",
             "--parallel-mode", "processes", "--max-workers", str(workers),
             "--no-row-normalize-cubes", "--out-dir", str(impi_dir / "residual"),
         ]
+        if args.eps_lattice_n_tail > 0:
+            command += ["--eps-lattice-n-tail", str(args.eps_lattice_n_tail)]
+        if float(args.lattice_ir) > 0.0:
+            command += ["--lattice-ir", f"{float(args.lattice_ir):.15g}",
+                        "--lattice-ir-ppd", f"{float(args.lattice_ir_ppd):.15g}"]
         if args.impi_scheme == "matched":
             command += [
                 "--subtract-up-cube-path", str(qp_up),
@@ -399,6 +434,10 @@ def main() -> None:
             command += ["--eps-window-only"]
         if args.control_analytic:
             command += ["--control-analytic"]
+        if args.omega_per_row:
+            command += ["--omega-per-row"]
+        if args.skip_guard_rows and float(args.residual_qmax_lambda) > 0.0:
+            command += ["--skip-q-min", f"{float(args.residual_qmax_lambda) * float(args.bubble_p_int_max):.15g}"]
         env = dict(os.environ)
         env.update(
             IMPI_INTERNAL_REBUILD="1",
@@ -445,7 +484,14 @@ def main() -> None:
                 options,
             ),
         ) as pool:
-            analytic = np.asarray(list(pool.map(_cv_work, q.tolist(), chunksize=1)))
+            if os.environ.get("IMPI_NO_SUB", "0") == "1":   # 2026-10-26: niente sottrazione, niente parte analitica
+                analytic = np.zeros((q.size, omega.size))
+            else:
+                analytic = np.asarray(list(pool.map(_cv_work, q.tolist(), chunksize=1)))
+                # IMPI_SUB_OMEGA_MIN (2026-11-02): sotto la soglia la griglia ha integrato A A da solo, niente A0 A0
+                _sub_min = float(os.environ.get("IMPI_SUB_OMEGA_MIN", "0") or 0.0)
+                if _sub_min > 0.0:
+                    analytic[:, np.abs(omega) < _sub_min] = 0.0
 
         residual = np.asarray(result["ImPi"], dtype=float)
         total = residual + analytic
@@ -485,6 +531,14 @@ def main() -> None:
             command += ["--residual-taper-qfreeze", f"{float(args.residual_taper_qfreeze):.15g}"]
         if float(args.residual_qmax_lambda) > 0.0:
             command += ["--residual-qmax-lambda", f"{float(args.residual_qmax_lambda):.15g}"]
+        if float(args.uv_complement) > 0.0:
+            command += ["--uv-complement", f"{float(args.uv_complement):.15g}"]
+        if float(args.taper_sigma0) > 0.0:
+            command += ["--taper-sigma0", f"{float(args.taper_sigma0):.15g}"]
+        if float(args.ref_sigma0_shift) > 0.0:
+            command += ["--ref-sigma0-shift", f"{float(args.ref_sigma0_shift):.15g}"]
+        if float(args.taper_dressed_end) > 0.0:
+            command += ["--taper-dressed-end", f"{float(args.taper_dressed_end):.15g}"]
         run(command, log=out / "pair.log")
 
     formula = (

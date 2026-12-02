@@ -40,7 +40,9 @@ echo "== $TAG: $DONE / $TARGET iterazioni complete =="
 if [ "${AUTOCHAIN:-1}" = "1" ] && [ "$DONE" -lt "$TARGET" ]; then
   echo "== $TAG: richiedo la continuazione =="
   cd "$SLURM_SUBMIT_DIR"
-  sbatch --export=ALL,TAG="$TAG",TARGET="$TARGET",ARGS="$ARGS" \
+  # stessi core del job corrente (senza, la catena tornava al default 28 di #SBATCH) (2026-10-19)
+  # shellcheck disable=SC2086  # SBATCH_EXTRA (es. --exclusive, da submit_highP_rs.sh) va spezzato
+  sbatch --cpus-per-task="$SLURM_CPUS_PER_TASK" ${SBATCH_EXTRA:-} --export=ALL,TAG="$TAG",TARGET="$TARGET",ARGS="$ARGS" \
          --job-name="slim_$TAG" run.slurm
 fi
 

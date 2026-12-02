@@ -93,19 +93,21 @@ def _compute_inline_control_scan(
     medium_raw = np.zeros(omega.size, dtype=float)
     support_accum = 0.0
 
+    sub_min = _sub_omega_min()
     for io, omega_value in enumerate(omega):
+        sub = abs(float(omega_value)) >= sub_min
         if eps_window_only:
             lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
             j0 = max(0, int(np.searchsorted(eps_grid, lo, side="left")) - 1)
             j1 = min(eps_grid.size, int(np.searchsorted(eps_grid, hi, side="right")) + 1)
             eps_use = eps_grid[j0:j1]
             full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_use)
-            control_down, _ = control_slice_provider(int(io), float(omega_value), eps_use)
+            control_down = control_slice_provider(int(io), float(omega_value), eps_use)[0] if sub else 0.0
             aup_use, cup_use = aup_full[:, j0:j1], cup_full[:, j0:j1]
         else:
             eps_use = eps_grid
             full_down, full_support = full_slice_provider(int(io), float(omega_value))
-            control_down, _ = control_slice_provider(int(io), float(omega_value))
+            control_down = control_slice_provider(int(io), float(omega_value))[0] if sub else 0.0
             aup_use, cup_use = aup_full, cup_full
         product_residual = (
             aup_use * np.asarray(full_down, dtype=float)
@@ -139,6 +141,18 @@ def _compute_inline_control_scan(
     )
 
 
+def _sub_omega_min() -> float:
+    """Soglia della sottrazione A0 (2026-11-02): A_up A_dn - A0_up A0_dn solo per |Omega| >= IMPI_SUB_OMEGA_MIN, sotto
+    A_up A_dn da solo (pairbuild non aggiunge li' la parte analitica).  IMPI_NO_SUB=1 = nessuna sottrazione (soglia
+    infinita); IMPI_SUB_OMEGA_MIN assente o 0 = sottrazione ovunque (come prima).  Banco 0.90 it16 contro la Thouless
+    esatta: vicino a kF le A0 sono piu' strette della A vera e la loro quadratura mette una gobba lineare in Q
+    (+4.7e-5 a 0.0345 qff); la sottrazione serve solo nel continuo vestito (Omega 100-130, rami nudi stretti).  Soglia
+    10 o 30: stesso risultato (fra Omega 3 e 60 le due bolle coincidono)."""
+    if os.environ.get("IMPI_NO_SUB", "0") == "1":
+        return float("inf")
+    return float(os.environ.get("IMPI_SUB_OMEGA_MIN", "0") or 0.0)
+
+
 def _union_extra_nodes(eps_grid: np.ndarray, core: np.ndarray, omega: float) -> np.ndarray:
     """PROD_UNION: nodi in eps da aggiungere per questo Omega (nucleo spostato su Omega + Omega).
 
@@ -167,10 +181,15 @@ def _compute_inline_control_scan_union(
     p_integration_mode: str,
     p_split_points: np.ndarray | None,
     p_gl_n: int,
+    eps_window_only: bool = False,
 ) -> tuple[dict[str, np.ndarray], float]:
     """Come _compute_inline_control_scan, ma con i nodi in eps di ogni Omega estesi da
     _union_extra_nodes.  up_extra_fn(eps_extra) -> (A_up, A0_up) sui nodi aggiunti; i
-    provider delle fette accettano i nodi in eps come terzo argomento."""
+    provider delle fette accettano i nodi in eps come terzo argomento.
+
+    eps_window_only (2026-10-06): come in _compute_inline_control_scan, dopo l'unione si tengono
+    solo i nodi della finestra T = 0 fra 0 e Omega piu' un vicino per lato (il nucleo termico e'
+    nullo fuori); medium e no-thermal tornano NaN."""
     omega = np.asarray(omega_grid, dtype=float)
     eps_grid = np.asarray(eps_grid, dtype=float)
     aup_grid = np.asarray(aup_grid, dtype=float)
@@ -180,6 +199,11 @@ def _compute_inline_control_scan_union(
     medium_raw = np.zeros(omega.size, dtype=float)
     support_accum = 0.0
 
+    # IMPI_NO_SUB (2026-10-26, opt-in): niente sottrazione A0 (A_up A_dn integrato da solo sugli stessi nodi: energia del
+    # partner, unione eps, reticoli); A0 non si valuta piu' qui e pairbuild non aggiunge la parte analitica.  Banco 22 ott
+    # sulla cuba 0.85 cv it12 contro la Thouless esatta: forma del disco uguale o migliore, costo ~2.3x minore
+    # (out/report_20261022/bench_sub/).
+    sub_min = _sub_omega_min()
     for io, omega_value in enumerate(omega):
         extra = _union_extra_nodes(eps_grid, core, float(omega_value))
         if extra.size:
@@ -191,9 +215,17 @@ def _compute_inline_control_scan_union(
             cup_o = np.concatenate([control_up_grid, cup_x], axis=1)[:, order]
         else:
             eps_o, aup_o, cup_o = eps_grid, aup_grid, control_up_grid
+        if eps_window_only:
+            lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
+            j0 = max(0, int(np.searchsorted(eps_o, lo, side="left")) - 1)
+            j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
+            eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
         full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_o)
-        control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)
-        product_residual = aup_o * np.asarray(full_down, dtype=float) - cup_o * np.asarray(control_down, dtype=float)
+        if abs(float(omega_value)) < sub_min:
+            product_residual = aup_o * np.asarray(full_down, dtype=float)
+        else:
+            control_down, _ = control_slice_provider(int(io), float(omega_value), eps_o)
+            product_residual = aup_o * np.asarray(full_down, dtype=float) - cup_o * np.asarray(control_down, dtype=float)
         support_accum += float(np.mean(np.asarray(full_support, dtype=float)))
         values = compute_impi_raw_totals_for_slice(
             float(omega_value),
@@ -207,6 +239,9 @@ def _compute_inline_control_scan_union(
             p_gl_n=int(p_gl_n),
         )
         thermal_raw[io], no_thermal_raw[io], medium_raw[io] = values
+        if eps_window_only:
+            no_thermal_raw[io] = np.nan
+            medium_raw[io] = np.nan
 
     return (
         finalize_impi_scan(omega, thermal_raw, no_thermal_raw, medium_raw),
@@ -263,6 +298,23 @@ def _rebuild_a_bilinear(
 
 
 def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
+    """Process-pool worker for one q row.  Con IMPI_PROFILE_DIR (diagnostica, 2026-10-07) ogni riga scrive le
+    statistiche cProfile in IMPI_PROFILE_DIR/row<iq>_pid<pid>.prof; senza, chiamata diretta."""
+    pdir = os.environ.get("IMPI_PROFILE_DIR", "").strip()
+    if not pdir:
+        return _impi_process_worker_impl(task)
+    import cProfile
+    prof = cProfile.Profile()
+    prof.enable()
+    try:
+        return _impi_process_worker_impl(task)
+    finally:
+        prof.disable()
+        os.makedirs(pdir, exist_ok=True)
+        prof.dump_stats(os.path.join(pdir, f"row{int(task[0]):03d}_pid{os.getpid()}.prof"))
+
+
+def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
     """Process-pool worker for one q row.
 
     The heavy cube/table arrays live in the fork-inherited global context.  This
@@ -271,6 +323,12 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
     """
     iq0, qv = task
     ctx = _IMPI_WORKER_CTX
+    omega_common = np.asarray(ctx["omega_grid"], dtype=float)
+    _skip = float(ctx.get("skip_q_min", float("nan")))
+    if np.isfinite(_skip) and float(qv) >= _skip:
+        z = np.zeros(omega_common.size, dtype=float)
+        return int(iq0), 0.0, z, z.copy(), z.copy()
+    _row_fn = ctx.get("omega_row_fn", None)
     kd = np.asarray(ctx["kd"], dtype=float)
     wd = np.asarray(ctx["wd"], dtype=float)
     ad = np.asarray(ctx["ad"], dtype=float)
@@ -279,7 +337,7 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
     re_dn = None if re_dn_obj is None else np.asarray(re_dn_obj, dtype=float)
     im_dn = None if im_dn_obj is None else np.asarray(im_dn_obj, dtype=float)
     p_grid = np.asarray(ctx["p_grid"], dtype=float)
-    omega_grid = np.asarray(ctx["omega_grid"], dtype=float)
+    omega_grid = omega_common if _row_fn is None else np.asarray(_row_fn(float(qv)), dtype=float)
     eps_grid = np.asarray(ctx["eps_grid"], dtype=float)
     aup_grid = np.asarray(ctx["aup_grid"], dtype=float)
     inline_control = bool(ctx.get("inline_control", False))
@@ -300,6 +358,25 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
     if angular_mode in {"kjac", "phipanel"}:
         _kf_feats = ctx.get("kquad_kf_features", None)
         if angular_mode == "phipanel":
+            # IMPI_PHI_ENERGY_STEP (2026-10-12, opt-in, 0 = off): angular nodes of the residual at partner momenta
+            # spaced in energy (adn_phi.partner_energy_k_nodes, from the control's QP model of the partner),
+            # instead of a +-kquad_feature_half_width window in k around kF
+            _pk = None
+            _es = float(os.environ.get("IMPI_PHI_ENERGY_STEP", "0") or 0.0)
+            _cq_dn, _cq_up = ctx.get("control_qp_dn", None), ctx.get("control_qp_up", None)
+            if _es > 0.0 and _cq_dn is not None:
+                from fflo.adn_phi import partner_energy_k_nodes
+                _mk, _mE, _mZ, _mG, _gf = _cq_dn
+                _gref = float(_gf)
+                if _cq_up is not None:
+                    _uE, _uG, _ugf = np.asarray(_cq_up[1], float), np.asarray(_cq_up[3], float), float(_cq_up[4])
+                    _near = np.abs(_uE) < 0.01
+                    if np.any(_near):
+                        _gref = float(np.min(np.maximum(_uG[_near], _ugf)))
+                _pk = partner_energy_k_nodes(np.asarray(_mk, float), np.asarray(_mE, float),
+                                             np.maximum(np.asarray(_mG, float), float(_gf)), g_ref=_gref, step=_es,
+                                             e_max=float(os.environ.get("IMPI_PHI_ENERGY_EMAX", "0.5")),
+                                             dk_max=float(os.environ.get("IMPI_PHI_ENERGY_DKMAX", "0.05")))
             geom_cache = build_phipanel_geometry_cache(
                 kd,
                 p_grid,
@@ -308,6 +385,7 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
                 n_phi_panel=int(ctx["n_kquad"]),
                 phi_panel_chunk_size=int(ctx["kquad_chunk_size"]),
                 k_features=_kf_feats,
+                partner_k_nodes=_pk,
                 k_feature_n_local=int(ctx.get("kquad_feature_n_local", 31)),
                 k_feature_half_width=float(ctx.get("kquad_feature_half_width", 0.05)),
             )
@@ -364,6 +442,35 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
                 qp_model=ctx.get("control_qp_dn", None),
             )
 
+        # IMPI_PARTNER_TABLE (2026-10-12, opt-in): the angular average of the partner line, Abar(p, nu) with
+        # nu = Omega - eps, depends on (p, nu) only.  It was recomputed for every Omega slice (95% of the residual);
+        # here it is tabulated once per Q row on a nu grid (the eps lattice and the Omega grid, both mirrored, so the
+        # union nodes nu = -core and nu = 0 are exact) and interpolated linearly in nu.
+        if os.environ.get("IMPI_PARTNER_TABLE", "0").strip().lower() not in ("", "0", "false", "no", "off"):
+            _ngeo = int(os.environ.get("IMPI_PARTNER_TABLE_NGEO", "3000"))
+            _geo = np.geomspace(0.03, max(abs(float(np.min(omega_grid))), abs(float(np.max(omega_grid))), 0.06), max(_ngeo, 2))
+            _nu = np.concatenate([np.asarray(eps_grid, float), -np.asarray(eps_grid, float),
+                                  np.asarray(omega_grid, float), -np.asarray(omega_grid, float), [0.0], _geo, -_geo])
+            _lo, _hi = float(min(0.0, np.min(omega_grid))), float(max(0.0, np.max(omega_grid)))
+            _nu = np.unique(_nu[(_nu >= _lo - 1e-12) & (_nu <= _hi + 1e-12)])
+            _full_tab = _slice_provider(-1, 0.0, -_nu)
+            _ctrl_tab = _control_slice_provider(-1, 0.0, -_nu)
+
+            def _from_table(tab, omega_value, eps):
+                nu_q = float(omega_value) - np.asarray(eps_grid if eps is None else eps, float)
+                j = np.clip(np.searchsorted(_nu, nu_q), 1, _nu.size - 1)
+                t = ((nu_q - _nu[j - 1]) / np.maximum(_nu[j] - _nu[j - 1], 1e-300))[None, :]
+                inside = ((nu_q >= _nu[0] - 1e-12) & (nu_q <= _nu[-1] + 1e-12))[None, :]
+                vals = np.where(inside, (1.0 - t) * tab[0][:, j - 1] + t * tab[0][:, j], 0.0)
+                sup = np.where(inside, (1.0 - t) * tab[1][:, j - 1] + t * tab[1][:, j], 0.0)
+                return vals, sup
+
+            def _slice_provider(io: int, omega_value: float, eps: np.ndarray | None = None):  # noqa: F811
+                return _from_table(_full_tab, omega_value, eps)
+
+            def _control_slice_provider(io: int, omega_value: float, eps: np.ndarray | None = None):  # noqa: F811
+                return _from_table(_ctrl_tab, omega_value, eps)
+
         _p_int_mode = str(ctx.get("p_integration_mode", "plain"))
         _p_gl_n = int(ctx.get("p_gl_n", 8))
         _p_split: np.ndarray | None = None
@@ -396,6 +503,7 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
                 p_integration_mode=_p_int_mode,
                 p_split_points=_p_split,
                 p_gl_n=_p_gl_n,
+                eps_window_only=bool(ctx.get("eps_window_only", False)),
             )
         elif inline_control:
             if control_up_grid is None:
@@ -482,13 +590,11 @@ def _impi_process_worker(task: tuple[int, float]) -> tuple[int, float, np.ndarra
             )
         del adn_phi_table, support_frac_table
 
-    return (
-        int(iq0),
-        float(support_mean_i),
-        np.asarray(scan["im_pi_thermal"], dtype=float),
-        np.asarray(scan["im_pi_med"], dtype=float),
-        np.asarray(scan["im_pi_no_thermal"], dtype=float),
-    )
+    outs = [np.asarray(scan[k], dtype=float) for k in ("im_pi_thermal", "im_pi_med", "im_pi_no_thermal")]
+    if omega_grid.size != omega_common.size or not np.array_equal(omega_grid, omega_common):
+        # griglia della riga contenuta in quella comune: l'interpolazione lineare lascia la stessa funzione
+        outs = [np.interp(omega_common, omega_grid, o) for o in outs]
+    return (int(iq0), float(support_mean_i), outs[0], outs[1], outs[2])
 
 
 def parse_args() -> argparse.Namespace:
@@ -576,6 +682,23 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lattice-dw", type=float, default=1.0e-3)
     p.add_argument("--lattice-n-linear", type=int, default=120)
     p.add_argument("--lattice-n-tail", type=int, default=170)
+    p.add_argument(
+        "--lattice-ir",
+        type=float,
+        default=0.0,
+        help="2026-10-19: nodi geometrici +-[lattice_ir, lattice_dw) nei reticoli Omega ed eps (0 = spento). "
+             "Sotto dw la finestra (0, Omega) non ha nodi interni; con subcritical delta piccolo la scala "
+             "delta / s del modo critico scende sotto dw.",
+    )
+    p.add_argument("--lattice-ir-ppd", type=float, default=6.0,
+                   help="nodi per decade di --lattice-ir")
+    p.add_argument(
+        "--eps-lattice-n-tail",
+        type=int,
+        default=0,
+        help="Tail nodes for the internal epsilon lattice only. 0 reuses "
+             "--lattice-n-tail, keeping the historical coupled Omega/epsilon grid.",
+    )
     p.add_argument(
         "--omega-tail-max",
         type=float,
@@ -741,8 +864,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Evaluate the inline-control residual only on the eps nodes of the T = 0 window between 0 "
              "and Omega (plus one neighbour each side): same thermal ImPi, ~2.5x less work; ImPiMed and "
-             "ImPiNoThermal become NaN.  Needs inline subtraction, --parallel-mode processes, no "
-             "--eps-union-core.",
+             "ImPiNoThermal become NaN.  Needs inline subtraction and --parallel-mode processes; with "
+             "--eps-union-core the window is applied after the union (2026-10-06).",
     )
     p.add_argument(
         "--control-analytic",
@@ -751,7 +874,8 @@ def parse_args() -> argparse.Namespace:
              "control cubes (qp_model_k/E/Z/G/floor, written by qp_cube.build_qp_cube) at every (p, eps) "
              "and at the exact partner momentum of every angular node, instead of interpolating the "
              "stored A0 cube bilinearly between k rows (2026-10-02).  Needs inline subtraction and "
-             "angular-mode kjac or phipanel; not with --eps-union-core.",
+             "angular-mode kjac or phipanel; with --eps-union-core A0_up is analytic on the added nodes too "
+             "(2026-10-06).",
     )
     p.add_argument("--p-integration-mode", choices=("plain", "panel_kinks"), default="plain",
                    help="GL panel quadrature for the radial p-integral, splitting at kF_dn and kF_up-Q.")
@@ -843,6 +967,19 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--routing", choices=("difference", "sum"), default="difference")
     p.add_argument("--parallel-mode", choices=("serial", "threads", "processes"), default="serial")
     p.add_argument("--max-workers", type=int, default=0)
+    p.add_argument(
+        "--omega-per-row", action="store_true",
+        help="(2026-10-07) ogni riga Q integrata sul reticolo in Omega con le sole finestre a 0 e alla propria soglia, "
+             "poi interpolata linearmente sulla griglia comune (che contiene quei nodi: la funzione lineare a tratti "
+             "vista dalla KK e' la stessa).  Con molte righe la griglia comune ha ~4x i nodi della singola riga, quasi "
+             "tutti finestre di soglie altrui.  Solo --omega-grid-mode lattice e --parallel-mode processes.",
+    )
+    p.add_argument(
+        "--skip-q-min", type=float, default=float("nan"),
+        help="(2026-10-07) righe con Q >= questo valore non integrate (ImPi = 0): sono le righe della guardia UV di "
+             "pair_gamma (--residual-qmax-lambda F -> F Lambda), che con la guardia non usano la bolla numerica.  "
+             "nan = tutte le righe integrate.",
+    )
     p.set_defaults(row_normalize_cubes=False)
     p.add_argument(
         "--row-normalize-cubes",
@@ -906,6 +1043,20 @@ def load_cube_model_eta(path: Path) -> tuple[str, float]:
     return str(model), float(eta)
 
 
+def add_geometric_ir_nodes(grid: np.ndarray, w_ir: float, w_top: float, per_decade: float) -> np.ndarray:
+    """Nodi geometrici +-[w_ir, w_top) a per_decade nodi per decade, aggiunti a una griglia che contiene lo 0
+    (2026-10-19).  w_ir <= 0 (o >= w_top) lascia la griglia com'e'."""
+    g = np.asarray(grid, dtype=float)
+    if not (float(w_ir) > 0.0 and float(w_top) > float(w_ir)):
+        return g
+    n = max(1, int(np.ceil(np.log10(float(w_top) / float(w_ir)) * float(per_decade))))
+    x = np.geomspace(float(w_ir), float(w_top), n + 1)[:-1]
+    return np.unique(np.concatenate([g, x, -x]))
+
+
+_DRESSED_EDGE = np.nan   # centro del blocco OMEGA_DRESSED_STEP (soglia del continuo vestito), impostato in main
+
+
 def maybe_enrich_omega_grid(
     omega_grid: np.ndarray,
     q_grid: np.ndarray,
@@ -963,6 +1114,20 @@ def maybe_enrich_omega_grid(
     if step > 0.0 and np.isfinite(mu_up) and np.isfinite(mu_dn):
         span = abs(float(mu_up) - float(mu_dn)) + 0.1
         block = np.arange(-span, span + 0.5 * step, step)
+        block = block[(block > float(omega_grid[0])) & (block < float(omega_grid[-1]))]
+        out = np.unique(np.concatenate([out, block]))
+    # OMEGA_DRESSED_STEP (2026-10-27): uniform block around W_d = mu_up - mu_dn - sigma0_up - sigma0_dn
+    # (sigma0 of the cubes, set in main).  At high P the continuum of the dressed pair switches on with a sharp step at
+    # ~|sigma0_dn| + 4 (88/98/108 at P 0.95/0.98/0.97), and the step moves with sigma0 from one iteration to the next.
+    # When it falls in a gap of the lattice (0.97 it8: no node in 106-109) the KK tilts the Q < qff disk by up to 1e-4;
+    # a free-bubble model with the same step: 0.2-63e-5 on the production grid, <= 1.1e-5 with a 0.1 block.
+    # The window [W_d + LO, W_d + HI] (OMEGA_DRESSED_LO/HI, default -10/+30): with Q the step opens between
+    # (kF_up - Q)^2 and (kF_up + Q)^2 above -mu_dn - sigma0_dn, i.e. up to ~W_d + 20 at Q = 2.5 qff (P 0.97).
+    step_d = float(os.environ.get("OMEGA_DRESSED_STEP", "0") or 0.0)
+    if step_d > 0.0 and np.isfinite(_DRESSED_EDGE):
+        lo_d = float(os.environ.get("OMEGA_DRESSED_LO", "-10") or -10.0)
+        hi_d = float(os.environ.get("OMEGA_DRESSED_HI", "30") or 30.0)
+        block = np.arange(_DRESSED_EDGE + lo_d, _DRESSED_EDGE + hi_d + 0.5 * step_d, step_d)
         block = block[(block > float(omega_grid[0])) & (block < float(omega_grid[-1]))]
         out = np.unique(np.concatenate([out, block]))
     return out
@@ -1853,6 +2018,15 @@ def main() -> None:
         control_qp_dn = _qp_model(control_down_path)
         print(f"[impi-control] A0 ANALITICO dal modello QP (pavimento larghezza {control_qp_up[4]:g})", flush=True)
     eps0, mu_up, mu_dn = load_cube_physics(up_path)
+    global _DRESSED_EDGE
+    if float(os.environ.get("OMEGA_DRESSED_STEP", "0") or 0.0) > 0.0:
+        with np.load(up_path) as zu, np.load(down_path) as zd:
+            s0u = float(zu["sigma0"]) if "sigma0" in zu.files else 0.0
+            s0d = float(zd["sigma0"]) if "sigma0" in zd.files else 0.0
+        _DRESSED_EDGE = float(mu_up) - float(mu_dn) - s0u - s0d
+        print(f"[impi] OMEGA_DRESSED_STEP {os.environ['OMEGA_DRESSED_STEP']}: blocco uniforme attorno a W_d = "
+              f"{_DRESSED_EDGE:.2f} (LO {os.environ.get('OMEGA_DRESSED_LO', '-10')}, HI {os.environ.get('OMEGA_DRESSED_HI', '30')}; "
+              f"sigma0 up {s0u:+.4g}, down {s0d:+.4g})", flush=True)
     up_a_convention = load_cube_a_convention(up_path)
     down_a_convention = load_cube_a_convention(down_path)
     up_cube_model, up_cube_eta = load_cube_model_eta(up_path)
@@ -2182,7 +2356,11 @@ def main() -> None:
             n_tail_pos=int(args.lattice_n_tail),
             n_tail_neg=int(args.lattice_n_tail),
         )
+        omega_grid = add_geometric_ir_nodes(
+            omega_grid, float(args.lattice_ir), float(args.lattice_dw), float(args.lattice_ir_ppd)
+        )
         lattice_size = int(omega_grid.size)
+        omega_lattice_base = np.asarray(omega_grid, dtype=float).copy()
         omega_grid = maybe_enrich_omega_grid(
             omega_grid,
             q_grid,
@@ -2243,15 +2421,25 @@ def main() -> None:
     eps_mode = str(args.eps_grid_mode).strip().lower()
     if eps_mode == "lattice":
         from fflo.lattice_grids import build_omega_lattice as _bol
+        eps_lattice_n_tail = (
+            int(args.eps_lattice_n_tail)
+            if int(args.eps_lattice_n_tail) > 0
+            else int(args.lattice_n_tail)
+        )
         eps_grid = _bol(
             dw=float(args.lattice_dw),
             n_linear=int(args.lattice_n_linear),
             w_max_pos=float(eps_max),
             w_max_neg=float(eps_min),
-            n_tail_pos=int(args.lattice_n_tail),
-            n_tail_neg=int(args.lattice_n_tail),
+            n_tail_pos=eps_lattice_n_tail,
+            n_tail_neg=eps_lattice_n_tail,
         )
-        print(f"[impi] eps lattice: {eps_grid.size} nodes")
+        eps_grid = add_geometric_ir_nodes(
+            eps_grid, float(args.lattice_ir), float(args.lattice_dw), float(args.lattice_ir_ppd)
+        )
+        print(f"[impi] eps lattice: {eps_grid.size} nodes, tail={eps_lattice_n_tail}"
+              + (f", IR geometrico da {float(args.lattice_ir):g} ({float(args.lattice_ir_ppd):g}/decade)"
+                 if float(args.lattice_ir) > 0.0 else ""))
     else:
         eps_include_points = omega_grid if eps_mode == "split_omega" else None
         eps_grid = build_eps_grid(
@@ -2526,8 +2714,6 @@ def main() -> None:
             raise ValueError("--control-analytic richiede la sottrazione inline (--subtract-*-cube-path)")
         if not (mode_l == "processes" and n_workers > 1):
             raise ValueError("--control-analytic richiede --parallel-mode processes con piu' di un worker")
-        if float(args.eps_union_core) > 0.0:
-            raise ValueError("--control-analytic non e' implementato con --eps-union-core")
         if angular_mode not in {"kjac", "phipanel"}:
             raise ValueError("--control-analytic richiede --angular-mode kjac o phipanel")
     if args.eps_window_only:
@@ -2535,8 +2721,7 @@ def main() -> None:
             raise ValueError("--eps-window-only richiede la sottrazione inline (--subtract-*-cube-path)")
         if not (mode_l == "processes" and n_workers > 1):
             raise ValueError("--eps-window-only richiede --parallel-mode processes con piu' di un worker")
-        if float(args.eps_union_core) > 0.0:
-            raise ValueError("--eps-window-only e --eps-union-core sono alternativi")
+        # 2026-10-06: con --eps-union-core la finestra si applica dopo l'unione (stessi nodi termici)
         print("[impi] EPS WINDOW ONLY: residuo valutato solo sui nodi eps della finestra [0, Omega]", flush=True)
     union_width = float(args.eps_union_core)
     union_core = None
@@ -2563,6 +2748,19 @@ def main() -> None:
                 a_x, in_x = bilinear_eval_with_support(
                     p_grid[:, None], eps_extra[None, :], ku, wu, au_integral
                 )
+            if control_qp_up is not None:
+                # --control-analytic (2026-10-06): A0_up dal modello QP anche sui nodi aggiunti,
+                # identico a control_up_grid sulla griglia principale
+                mk, mE, mZ, mG, gfloor = control_qp_up
+                if os.environ.get("QP_E_INTERP_K2", "0").strip().lower() not in ("", "0", "false", "no"):
+                    e_m = (np.interp(p_grid, mk, np.asarray(mE, float) - np.asarray(mk, float) ** 2)
+                           + p_grid ** 2)[:, None]
+                else:
+                    e_m = np.interp(p_grid, mk, mE)[:, None]
+                z_m = np.interp(p_grid, mk, mZ)[:, None]
+                g_m = np.maximum(np.interp(p_grid, mk, mG), float(gfloor))[:, None]
+                c_x = (z_m / np.pi) * g_m / ((eps_extra[None, :] - e_m) ** 2 + g_m ** 2)
+                return np.where(in_x, a_x, 0.0), c_x
             c_x, in_c = bilinear_eval_with_support(
                 p_grid[:, None], eps_extra[None, :], control_ku, control_wu, control_au
             )
@@ -2576,8 +2774,29 @@ def main() -> None:
 
     if mode_l == "processes" and n_workers > 1:
         global _IMPI_WORKER_CTX
+        _omega_row_fn = None
+        if bool(getattr(args, "omega_per_row", False)):
+            if str(args.omega_grid_mode).strip().lower() != "lattice":
+                raise ValueError("--omega-per-row richiede --omega-grid-mode lattice")
+            _row_args = (float(mu_up), float(mu_dn), float(args.omega_feature_half_width),
+                         int(args.omega_feature_n_local), str(args.omega_feature_mode),
+                         float(args.omega_feature_q_min), float(args.omega_feature_q_max),
+                         int(args.omega_feature_q_max_points))
+
+            def _omega_row_fn(qv, _base=omega_lattice_base, _a=_row_args):
+                return maybe_enrich_omega_grid(_base, np.array([float(qv)]), *_a)
+
+            _sizes = [int(_omega_row_fn(qv).size) for qv in q_grid]
+            print(f"[impi] OMEGA_PER_ROW: griglia comune {omega_grid.size} nodi, per riga {min(_sizes)}-{max(_sizes)}",
+                  flush=True)
+        _skip_q = float(getattr(args, "skip_q_min", float("nan")))
+        if np.isfinite(_skip_q):
+            print(f"[impi] SKIP_Q_MIN: righe con Q >= {_skip_q:g} non integrate "
+                  f"({int(np.sum(q_grid >= _skip_q))} su {q_grid.size})", flush=True)
         _IMPI_WORKER_CTX = {
             "union_core": union_core,
+            "omega_row_fn": _omega_row_fn,
+            "skip_q_min": _skip_q,
             "union_up_fn": union_up_fn,
             "eps_window_only": bool(args.eps_window_only),
             "kd": kd,
@@ -2598,6 +2817,7 @@ def main() -> None:
             "control_wd": control_wd,
             "control_ad": control_ad,
             "control_qp_dn": control_qp_dn,
+            "control_qp_up": control_qp_up,
             "angular_mode": angular_mode,
             "routing": str(args.routing),
             "n_kquad": int(args.n_kquad),

@@ -72,12 +72,24 @@ def extract_qp_dyson(k, w2, wb, ReS, ImS, mu, sigma0, eta, mass, win_w=0.05, max
     # instead of rejecting outright for being close to/above 1.
     use_stability = str(os.environ.get("QP_STABILITY_CHECK", "0")).strip().lower() not in {"0", "false", "no", "off", ""}
     stability_tol = float(os.environ.get("QP_STABILITY_TOL", "0.15"))
+    # QP_BRANCH_TRACK (2026-10-07, opt-in): "closest to omega = 0" is right near kF but not beyond
+    # k_update_max, where the contact-model Sigma = Delta^2/(omega + xi_int) has an occupied satellite root
+    # at ~ -(k^2 - mu_other), always closer to 0 than the QP at ~ k^2 - mu - sigma0.  Whether the grid sees
+    # that root's sign change depends on where the nodes fall around a pole of width ~eta, so single rows
+    # flip branch between iterations (P0p80_L6x it3: k = 8.47 minority E +83 -> -70), and the linear
+    # interpolation of E in k then crosses 0 twice: a fake minority Fermi surface at k ~ 8.5 that switches
+    # on the hole-hole QPxQP bubble at Q ~ 7.6-9.8 by x1000.  With tracking: closest to 0 only at the row
+    # nearest kF = sqrt(m mu) (the Fermi surface pinned by sigma0); elsewhere the root closest to the
+    # continuation of the branch, E_prev + (xi_k - xi_prev).
+    track = str(os.environ.get("QP_BRANCH_TRACK", "0")).strip().lower() not in {"0", "false", "no", "off", ""}
+    z_local = str(os.environ.get("QP_Z_LOCAL", "0")).strip().lower() not in {"0", "false", "no", "off", ""}
     k = np.asarray(k, float)
     nk = k.size
     E = np.full(nk, np.nan)
     Z = np.full(nk, np.nan)
     G = np.full(nk, np.nan)
     valid = np.zeros(nk, bool)
+    candidates = [[] for _ in range(nk)]
     for ik in range(nk):
         w = np.asarray(_row(w2, wb, ik), float)
         re = np.asarray(ReS[ik], float)
@@ -94,9 +106,16 @@ def extract_qp_dyson(k, w2, wb, ReS, ImS, mu, sigma0, eta, mass, win_w=0.05, max
             wr = w[j] + t * (w[j + 1] - w[j])
             # dReSigma/domega from a LOCAL LINEAR FIT over a window around E_k
             # (single-interval finite diff is noisy -> Z spikes when slope->1).
+            # QP_Z_LOCAL (2026-10-12, opt-in): slope of the interpolating cell instead.  The bubble rebuilds A
+            # from the SAME piecewise-linear ReSigma, so A ~ Z L(E, Z gamma) near the pole only with this Z.
+            # The fit over |w - E| <= 0.05 averages over structure on a 0.02 scale: at P = 0.90 it gave Z 0.53
+            # instead of 0.33 for the majority at kF (0.039 vs 0.0325 for the minority), and the control A0
+            # then leaves 15-60% of the QP peak uncancelled in the grid residual.
             win = max(win_w, 4.0 * float(w[j + 1] - w[j]))
             sel = np.abs(w - wr) <= win
-            if np.count_nonzero(sel) >= 4:
+            if z_local:
+                dre = (re[j + 1] - re[j]) / (w[j + 1] - w[j])
+            elif np.count_nonzero(sel) >= 4:
                 dre = float(np.polyfit(w[sel] - wr, re[sel], 1)[0])
             else:
                 dre = (re[j + 1] - re[j]) / (w[j + 1] - w[j])
@@ -129,12 +148,31 @@ def extract_qp_dyson(k, w2, wb, ReS, ImS, mu, sigma0, eta, mass, win_w=0.05, max
             g = z * (abs(imr) + eta)
             if max_gamma is not None and g > max_gamma:  # opt-in only (see docstring)
                 continue
+            candidates[ik].append((wr, z, g))
             # dominant pole = the one closest to omega=0: the coherent QP branch must
             # continuously track the Fermi level, so among valid (Z<=1) crossings the
             # nearest-to-0 one is the physical band, not whichever has the largest Z.
             if best is None or abs(wr) < abs(best[0]):
                 best = (wr, z, g)
-        if best is not None:
+        if best is not None and not track:
             E[ik], Z[ik], G[ik] = best
             valid[ik] = True
+    if track:
+        xi_all = k ** 2 / mass - mu
+        anchor = int(np.argmin(np.abs(k - np.sqrt(max(mass * mu, 0.0)))))
+        with_roots = [i for i in range(nk) if candidates[i]]
+        if with_roots:
+            # the anchor is the row nearest kF that has roots; there the branch is the one closest to 0
+            anchor = min(with_roots, key=lambda i: (abs(i - anchor), i))
+            E[anchor], Z[anchor], G[anchor] = min(candidates[anchor], key=lambda c: abs(c[0]))
+            valid[anchor] = True
+            for step in (1, -1):
+                last = anchor
+                for ik in range(anchor + step, nk if step > 0 else -1, step):
+                    if not candidates[ik]:
+                        continue
+                    pred = E[last] + (xi_all[ik] - xi_all[last])
+                    E[ik], Z[ik], G[ik] = min(candidates[ik], key=lambda c: abs(c[0] - pred))
+                    valid[ik] = True
+                    last = ik
     return E, Z, G, valid

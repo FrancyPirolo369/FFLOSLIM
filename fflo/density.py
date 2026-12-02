@@ -255,6 +255,7 @@ def density_with_contact_tail(
     fit_max_fraction: float = 0.92,
     contact_override: float = np.nan,
     contact_tail_start: float = np.nan,
+    tail_override: float = np.nan,
 ) -> tuple[float, float, float, float]:
     """Return total, captured, extrapolated tail, and fitted contact.
 
@@ -292,7 +293,8 @@ def density_with_contact_tail(
                 core_points * np.interp(core_points, k, nk), core_points
             )
         )
-        tail = contact / (2.0 * tail_start**2)
+        tail = (float(tail_override) if np.isfinite(float(tail_override))
+                else contact / (2.0 * tail_start**2))
     else:
         tail = contact / (2.0 * float(k[-1]) ** 2)
     return captured + tail, captured, tail, contact
@@ -651,13 +653,33 @@ def _im_sigma_row_pair_native_quad_vec(
 
 def _pair_native_row_dispatch(w_axis_target: np.ndarray, **kwargs) -> np.ndarray:
     mode = str(os.environ.get("SIGMA_PN_ANGLE_MODE", "legacy")).strip().lower()
-    if mode == "quad_vec":
-        kwargs.pop("qp_tab", None)
-        return _im_sigma_row_pair_native_quad_vec(w_axis_target, **kwargs)
+
     return _im_sigma_row_pair_native(w_axis_target, **kwargs)
 
 
 def _sigma_compute_row_worker(
+    row_index: int,
+) -> tuple[int, np.ndarray, int, float, float, float]:
+    """Con DENSITY_PROFILE_DIR (diagnostica, 2026-10-07) ogni riga scrive cProfile e tempo; senza, chiamata diretta."""
+    pdir = os.environ.get("DENSITY_PROFILE_DIR", "").strip()
+    if not pdir:
+        return _sigma_compute_row_worker_impl(row_index)
+    import cProfile, time as _time
+    prof = cProfile.Profile()
+    t0 = _time.time()
+    prof.enable()
+    try:
+        return _sigma_compute_row_worker_impl(row_index)
+    finally:
+        prof.disable()
+        os.makedirs(pdir, exist_ok=True)
+        k = float(_SIGMA_WORKER_CTX["k_sparse"][row_index])
+        prof.dump_stats(os.path.join(pdir, f"row{int(row_index):03d}_k{k:.4f}_pid{os.getpid()}.prof"))
+        with open(os.path.join(pdir, "times.txt"), "a") as fh:
+            fh.write(f"{row_index} {k:.6f} {_time.time() - t0:.2f} {os.getpid()}\n")
+
+
+def _sigma_compute_row_worker_impl(
     row_index: int,
 ) -> tuple[int, np.ndarray, int, float, float, float]:
     g = _SIGMA_WORKER_CTX
@@ -882,6 +904,13 @@ def memory_safe_im_sigma(
         qp_p_max**2 - mu_internal + 2.0,
         max(1800, int(240 * qp_p_max)),
     )
+    # SIGMA_PN_RING_EPS_CORE (2026-10-08, opt-in, 0 = off): dense core |eps| <= 1 with this step in the energy
+    # grid of the pole tables.  With the default step (~0.055) a flat, heavy branch (the minority near kF_dn as
+    # internal fermion of Sigma_up) moves its root p*(eps) by a lot between two table energies, and the linear
+    # interpolation puts the exact window off the true pole.
+    _ring_core = float(os.environ.get("SIGMA_PN_RING_EPS_CORE", "0") or 0.0)
+    if _ring_core > 0.0:
+        eps_src = np.unique(np.concatenate((eps_src, np.arange(-1.0, 1.0 + 0.5 * _ring_core, _ring_core))))
     qp_kwargs = dict(
         kc=np.asarray(cube["k"]),
         wc=np.asarray(cube["w"]),
@@ -1127,6 +1156,8 @@ def pole_aware_rebuild(
     high_k_contact_delta2: float = np.nan,
     high_k_contact_mu_internal: float = np.nan,
     high_k_contact_eta: float = 1.0e-3,
+    pole_all_roots: bool = False,
+    high_k_dress: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
     initial_sigma0_mode = str(sigma0_mode)
     if initial_sigma0_mode.strip().lower() == "density" and np.isfinite(
@@ -1167,6 +1198,37 @@ def pole_aware_rebuild(
         zero_protect_half_width=0.20,
         occupied_protect_min=occupied_protect_min,
     )
+    if pole_all_roots:
+        # 2026-10-20: ad alta P il minoritario a k piccolo ha ~96% del peso nel ramo repulsivo a
+        # omega ~ |sigma0|, largo Z (|ImSigma| + eta) ~ 1e-3, mentre la riga e' raffinata solo attorno al
+        # polo seguito (Luttinger, omega ~ 0): il picco cade fra nodi distanti unita' e la regola di somma
+        # della A salvata va da 0.02 a 15.  Qui ogni altra radice di Dyson stretta (larghezza sotto il passo
+        # locale di w_base) diventa il secondo centro della riga a due poli.
+        xi_all = np.asarray(k, dtype=float) ** 2 / float(mass) - float(mu)
+        w_b = np.asarray(w_base, dtype=float)
+        dw_b = np.gradient(w_b)
+        for ik in np.flatnonzero(np.asarray(k, dtype=float) < 3.0):
+            f = w_b - xi_all[ik] - (re_sigma[ik] - sigma0)
+            flips = np.flatnonzero(np.signbit(f[1:]) != np.signbit(f[:-1]))
+            best, best_z, best_w = np.nan, 0.0, np.nan
+            for j in flips:
+                root = w_b[j] - f[j] * (w_b[j + 1] - w_b[j]) / (f[j + 1] - f[j])
+                slope = (f[j + 1] - f[j]) / (w_b[j + 1] - w_b[j])        # 1 - dReSigma/dw
+                if slope <= 0.0:
+                    continue                                             # radice non fisica (peso negativo)
+                z_root = 1.0 / slope
+                im_root = abs(float(np.interp(root, w_b, im_sigma[ik])))
+                width = z_root * (im_root + float(eta))
+                if abs(root - float(poles[ik])) <= max(10.0 * width, 0.05):
+                    continue                                             # e' il polo gia' seguito
+                if width >= float(np.interp(root, w_b, dw_b)):
+                    continue                                             # gia' risolta da w_base
+                if z_root > best_z:
+                    best, best_z, best_w = float(root), z_root, float(width)
+            if np.isfinite(best) and best_z > 1.0e-3:
+                w_rows[ik] = _two_pole_omega_row(
+                    w_base, float(poles[ik]), float(widths[ik]), best, best_w, max(121, int(pole_refind_n_local))
+                )
     has_contact_model = (
         np.isfinite(float(high_k_contact_delta2))
         and np.isfinite(float(high_k_contact_mu_internal))
@@ -1230,6 +1292,16 @@ def pole_aware_rebuild(
                 * float(high_k_contact_eta)
                 / denominator
             )
+            if high_k_dress:
+                # 2026-10-21 (--high-k-dress translate): la forma chiusa tiene il polo di buca (coda di contatto),
+                # il lato particella (omega > 0) viene dalla Sigma mescolata su w_base, gia' vestita da
+                # dress_high_k_translate; la sua parte reale e' la KK dello stesso pezzo.  Senza questo la
+                # forma chiusa riscriveva la riga e il ramo di particella tornava largo eta.
+                dress_im = np.where(np.asarray(w_base) > 0.0, np.minimum(np.asarray(im_sigma[ik]), 0.0), 0.0)
+                if np.any(dress_im < 0.0):
+                    dress_re = kk_re_pv_linear(np.asarray(w_base, dtype=float), dress_im)
+                    re_rows[ik] = re_rows[ik] + np.interp(w_rows[ik], w_base, dress_re)
+                    im_rows[ik] = im_rows[ik] + np.interp(w_rows[ik], w_base, dress_im)
     if str(sigma0_mode).strip().lower() == "density":
         # The first density solve happens on w_base inside the production
         # helper.  Sharp occupied poles are integrated on the row-local grid
@@ -1324,6 +1396,165 @@ def pole_aware_rebuild(
     return a_rows, w_rows, re_rows, im_rows, float(sigma0)
 
 
+def pair_pole_deposit(shifted):
+    """Polo molle della coppia piu' stretto del passo della griglia Omega (2026-10-21, opt-in --pair-pole-deposit).
+
+    Dove ReGamma_s^-1(Q, Omega) si annulla con larghezza gamma = |ImGamma_s^-1| / |dReGamma_s^-1/dOmega| minore del
+    passo h, A_pair sui nodi ne vede un peso casuale (0.01 .. 15 volte il vero a delta 1e-6, P 0.80/0.85).  Il peso
+    esatto di una Lorentziana stretta e' Z = sign(Omega_p) / |dRe/dOmega|: la differenza fra il peso esatto sulla
+    finestra attorno al polo e quello che integra la griglia (trapezio = interpolazione lineare del motore di Sigma)
+    viene depositata sui due nodi che racchiudono il polo, con pesi a cappello (conserva peso e baricentro).  Il
+    resto della tabella non cambia.  Stesso algoritmo della sonda validata
+    out/integration_audit/delta_local/sigma_delta_probe.py (POLE_FIX).  Ritorna (tabella, poli corretti, peso)."""
+    w = np.asarray(shifted["omega"], dtype=float)
+    re = np.asarray(shifted["ReInvGamma"], dtype=float)
+    im = np.asarray(shifted["ImInvGamma"], dtype=float)
+    A = np.array(shifted["A_pair"], dtype=float)
+    tw = np.empty_like(w)
+    tw[1:-1] = 0.5 * (w[2:] - w[:-2])
+    tw[0], tw[-1] = 0.5 * (w[1] - w[0]), 0.5 * (w[-1] - w[-2])
+    n_fix, moved = 0, 0.0
+    for i in range(re.shape[0]):
+        r = re[i]
+        for j in np.flatnonzero(np.sign(r[:-1]) * np.sign(r[1:]) < 0):
+            h = w[j + 1] - w[j]
+            slope = (r[j + 1] - r[j]) / h
+            x = w[j] - r[j] / slope
+            if x == 0.0 or not (w[0] < x < w[-1]):
+                continue
+            gam = abs(np.interp(x, w, im[i])) / abs(slope)
+            if gam >= h:
+                continue
+            z = np.sign(x) / abs(slope)
+            half = max(30.0 * gam, 3.0 * h)
+            m = (w >= x - half) & (w <= x + half)
+            a, b = w[m][0], w[m][-1]
+            if gam > 0.0:
+                lor = abs(z) / np.pi * gam / ((w[m] - x) ** 2 + gam ** 2)
+                exact = abs(z) / np.pi * (np.arctan((b - x) / gam) - np.arctan((a - x) / gam))
+            else:
+                lor = np.zeros(int(m.sum()))
+                exact = abs(z)
+            d = np.sign(z) * (exact - np.trapezoid(lor, w[m]))
+            A[i, j] += d * (w[j + 1] - x) / h / tw[j]
+            A[i, j + 1] += d * (x - w[j]) / h / tw[j + 1]
+            n_fix += 1
+            moved += abs(d)
+    out = dict(shifted)
+    out["A_pair"] = A
+    return out, n_fix, moved
+
+
+def dress_high_k_translate(full_im, k, w_base, k_update_max, mass):
+    """ImSigma oltre k_update_max, lato particella, traslata lungo la dispersione (2026-10-21, opt-in).
+
+    Oltre k_update_max la Sigma non viene calcolata: col modello pair-contact ImSigma ha solo il polo di buca
+    (omega = mu_int - k^2/m < 0, la coda di contatto) e il ramo di particella resta una riga larga eta.  Nella
+    bolla, coppie di righe sottili ad alta energia vengono campionate a caso dalla quadratura in impulso
+    (ImPi fino a 4 volte il limite fisico -1/8 a Lambda 12, out/integration_audit/synth).  Qui il lato
+    particella (omega > 0) delle righe k >= k_update_max e' quello dell'ultima riga aggiornata k_u traslato di
+    (k^2 - k_u^2)/m: il ramo prosegue con lo stesso spostamento e la stessa larghezza (minoritario a P = 0.97:
+    +2.75 e 1.26 invece di eta).  Il lato omega <= 0 (polo di buca) resta com'e'; ReSigma esce dalla stessa
+    KK di tutte le righe.  full_im: righe su w_base (k.size x w_base.size); ritorna una copia."""
+    full_im = np.array(full_im, dtype=float, copy=True)
+    k = np.asarray(k, dtype=float)
+    w_base = np.asarray(w_base, dtype=float)
+    below = np.flatnonzero(k < float(k_update_max) - 1.0e-12)
+    if below.size == 0:
+        return full_im
+    iu = int(below[-1])
+    pos = w_base > 0.0
+    src = np.where(pos, full_im[iu], 0.0)
+    for i in np.flatnonzero(k >= float(k_update_max) - 1.0e-12):
+        shift = (k[i] ** 2 - k[iu] ** 2) / float(mass)
+        moved = np.interp(w_base - shift, w_base, src, left=0.0, right=0.0)
+        full_im[i] = np.where(pos, moved, full_im[i])
+    return full_im
+
+
+def _tail2d(w, C, T, E):
+    """Continuo 2D vestito: -C pi^2 / (ln^2((w - T)/E) + pi^2) (A_pair = 8 pi/(ln^2 + pi^2) sopra soglia per il mare)."""
+    x = np.maximum(np.asarray(w, dtype=float) - T, 1.0e-12)
+    return -C * np.pi ** 2 / (np.log(x / E) ** 2 + np.pi ** 2)
+
+
+def sigma_tail_2d_extend(full_im, k, w_base, k_update_max, w_update_min, w_update_max):
+    """Righe ricalcolate (k < k_update_max) anche fuori dalla finestra (2026-10-28, opt-in --sigma-tail-2d).
+
+    Fuori da [w_update_min, w_update_max] le righe tenevano la ImSigma della cuba precedente (in pratica del seme) e
+    oltre +-630 zero.  Ad alta P a w_update_max = 396 ImSigma vale ancora ~-1.1 e NON e' asintotica: sopra la soglia
+    del continuo vestito A_pair = 8 pi/(ln^2((Omega - Omega_th)/E_B) + pi^2) (verificata entro 0.1% sulla tabella
+    0.98 it8) e ImSigma ne e' la copia vista dal mare del partner; la coda 1/ln^2 comincia solo a w ~ 1e6.  Qui:
+      - lato w > w_update_max: forma 2D fittata riga per riga sulla parte fresca [T + 50, w_update_max], T = minimo di
+        |ImSigma| (la buca alla soglia).  Forza bruta 0.98 it8 a kF_dn: forma entro 0.02 fra 150 e 390; fittata su
+        150-300 prevede 320-396 entro 2%.  Righe con |ImSigma(w_update_max)| < 1e-3: zero; fit con scarto rms > 5%:
+        stessa forma attaccata al bordo (T = w_update_max/4, E = w_update_max/5);
+      - lato w < w_update_min: zero (la coda di buca delle righe k <= 8 sta sopra -(E_B + k^2)); il valore fresco al
+        bordo va nel log.
+    Ritorna (full_im, parametri (C, T, E) o None per riga, max |ImSigma| fresca al bordo basso)."""
+    from scipy.optimize import curve_fit
+
+    full_im = np.array(full_im, dtype=float, copy=True)
+    w = np.asarray(w_base, dtype=float)
+    params = [None] * len(k)
+    hi = w > float(w_update_max) + 1.0e-12
+    lo = w < float(w_update_min) - 1.0e-12
+    edge_lo = 0.0
+    for i in np.flatnonzero(np.asarray(k) < float(k_update_max) - 1.0e-12):
+        row = full_im[i]
+        edge_lo = max(edge_lo, abs(float(np.interp(float(w_update_min), w, row))))
+        row[lo] = 0.0
+        edge = float(np.interp(float(w_update_max), w, row))
+        if abs(edge) < 1.0e-3:
+            row[hi] = 0.0
+            continue
+        win = (w > 30.0) & (w < float(w_update_max) - 60.0)
+        T = float(w[win][np.argmin(np.abs(row[win]))]) if win.any() else 0.25 * float(w_update_max)
+        m = (w >= T + 50.0) & (w <= float(w_update_max) + 1.0e-12)
+        par = None
+        if m.sum() >= 6:
+            try:
+                (C, E), _ = curve_fit(lambda x, C, E: _tail2d(x, C, T, E), w[m], row[m], p0=(abs(edge) * 1.2, 80.0),
+                                      bounds=([0.0, 1.0], [1.0e3, 1.0e4]), maxfev=20000)
+                rms = np.sqrt(np.mean((_tail2d(w[m], C, T, E) - row[m]) ** 2)) / max(np.abs(row[m]).max(), 1.0e-12)
+                if rms < 0.05:
+                    par = (float(C), T, float(E))
+            except RuntimeError:
+                par = None
+        if par is None:
+            T, E = 0.25 * float(w_update_max), 0.2 * float(w_update_max)
+            par = (-edge / (np.pi ** 2 / (np.log((float(w_update_max) - T) / E) ** 2 + np.pi ** 2)), T, E)
+        row[hi] = _tail2d(w[hi], *par)
+        params[i] = par
+    return full_im, params, edge_lo
+
+
+def sigma_tail_2d_kk(k, w_base, params, k_update_max, mass, w_inf=1.0e12, n_fine=6000):
+    """KK della coda 2D oltre l'ultimo nodo di w_base fino a w_inf (2026-10-28, --sigma-tail-2d), da SOMMARE alla KK
+    della riga su w_base: (1/pi) int_{w_max}^{inf} ImSigma_M(w')/(w' - w) dw' nei nodi w < w_max (regolare: niente
+    valore principale), ultimo nodo copiato dal penultimo.  Righe k >= k_update_max: coda dell'ultima riga aggiornata
+    traslata come in dress_high_k_translate (shift (k^2 - k_u^2)/m)."""
+    w = np.asarray(w_base, dtype=float)
+    k = np.asarray(k, dtype=float)
+    x = np.geomspace(w[-1], w_inf, n_fine)
+    t = w[:-1]
+    out = np.zeros((k.size, w.size))
+    below = np.flatnonzero(k < float(k_update_max) - 1.0e-12)
+    iu = int(below[-1]) if below.size else -1
+    for i in range(k.size):
+        if k[i] < float(k_update_max) - 1.0e-12:
+            par, shift = params[i], 0.0
+        else:
+            par = params[iu] if iu >= 0 else None
+            shift = (k[i] ** 2 - k[iu] ** 2) / float(mass) if iu >= 0 else 0.0
+        if par is None:
+            continue
+        f = _tail2d(x - shift, *par)
+        out[i, :-1] = np.trapezoid(f[None, :] / (x[None, :] - t[:, None]), x, axis=1) / np.pi
+        out[i, -1] = out[i, -2]
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--impi", type=Path, default=DEFAULT_IMPI)
@@ -1350,12 +1581,13 @@ def main() -> None:
     parser.add_argument("--subcritical-delta", type=float, default=0.0)
     parser.add_argument(
         "--thouless-q-mode",
-        choices=("qff", "global-max", "qff-or-zero", "qff-or-zero-fit"),
+        choices=("qff", "global-max", "qff-or-zero", "qff-or-zero-fit", "disk-max"),
         default="qff",
         help="Choose the raw omega=0 pair row used for the Thouless shift "
              "(global-max: maximum over Q <= 2 qff; qff-or-zero: the higher of the two 2D "
              "candidates, the row nearest to qff and the smallest NONZERO Q row -- the Q = 0 "
-             "row itself is numerically special in the grid bubble).",
+             "row itself is numerically special in the grid bubble; disk-max: maximum over the "
+             "whole disk 0 < Q <= qff, never beyond qff).",
     )
     parser.add_argument("--zero-fit-qmin", type=float, default=0.02,
                         help="qff-or-zero-fit: lower end of the Q window (units of qff) of the plateau fit")
@@ -1400,6 +1632,14 @@ def main() -> None:
     )
     parser.add_argument("--sigma-omega-dense-stride", type=int, default=2)
     parser.add_argument(
+        "--sigma-omega-ir",
+        type=float,
+        default=0.0,
+        help="2026-10-19: calcola Sigma su TUTTI i nodi di w_base con |w| < questo valore (nodi geometrici IR "
+             "delle cube per subcritical delta piccolo; lo stride del blocco denso ne prenderebbe uno su due). "
+             "0 = spento.",
+    )
+    parser.add_argument(
         "--density-fine-pole", action="store_true",
         help="n(k) with the omega integral redone at the QP pole on a merged geometric grid (rows within "
              "0.3 kF of kF), with the cube's own A: removes the spike of n(k) at kF (2026-10-02). "
@@ -1422,6 +1662,17 @@ def main() -> None:
     parser.add_argument("--n-theta", type=int, default=64)
     parser.add_argument("--omega-chunk", type=int, default=16)
     parser.add_argument("--pole-refind-n-local", type=int, default=61)
+    parser.add_argument("--pole-all-roots", action="store_true",
+                        help="righe omega a due poli anche per k < 3: secondo centro = radice di Dyson stretta "
+                             "e pesante lontano dal polo seguito (ramo repulsivo del minoritario ad alta P; "
+                             "regola di somma della A salvata).  Spento di default (2026-10-20)")
+    parser.add_argument("--pair-pole-deposit", action="store_true",
+                        help="2026-10-21: poli molli di A_pair piu' stretti del passo in Omega integrati col peso esatto "
+                             "Z = 1/|dRe/dOmega| (pair_pole_deposit) invece che campionati sui nodi.  Spento di default")
+    parser.add_argument("--sigma-tail-2d", action="store_true",
+                        help="2026-10-28: righe di Sigma ricalcolate continuate fuori dalla finestra con la forma 2D del "
+                             "continuo vestito fittata sulla parte fresca (niente valori della cuba precedente), zero sotto "
+                             "w_update_min, e KK con la coda analitica fino a infinito (sigma_tail_2d_extend / _kk)")
     parser.add_argument("--k-update-max", type=float, default=np.nan)
     parser.add_argument(
         "--allow-partial-q-support",
@@ -1494,6 +1745,45 @@ def main() -> None:
         ),
     )
     parser.add_argument("--high-k-contact-eta", type=float, default=1.0e-3)
+    parser.add_argument(
+        "--high-k-dress",
+        choices=("none", "translate"),
+        default="none",
+        help=(
+            "2026-10-21: lato particella (omega > 0) di ImSigma oltre --k-update-max.  none = com'era "
+            "(riga larga eta); translate = ultima riga aggiornata traslata lungo la dispersione "
+            "(dress_high_k_translate)."
+        ),
+    )
+    parser.add_argument(
+        "--high-k-internal-sigma0",
+        action="store_true",
+        help=(
+            "2026-10-07: in the Sigma model beyond --k-update-max the partner has mu + sigma0 of the "
+            "other spin (sigma0 of the input cube): at large k the dressed particles are free with "
+            "mu -> mu + sigma0.  Without it the partner uses the bare mu (wrong at high P, where "
+            "sigma0_dn ~ -(eps0 + mu_up))."
+        ),
+    )
+    parser.add_argument(
+        "--density-eta-tail-subtract",
+        action="store_true",
+        help=(
+            "2026-10-08: remove from the reported density the Lorentzian eta tail of the quasiparticle "
+            "poles, eta/(pi xi') with xi' = k^2/m - mu - sigma0 (empty poles leak into omega < 0, occupied "
+            "ones lose the mirror tail), over the k range integrated on the grid.  Bookkeeping only (mu fixed)."
+        ),
+    )
+    parser.add_argument(
+        "--density-tail-model",
+        action="store_true",
+        help=(
+            "2026-10-07: density tail beyond --k-update-max from the same model, "
+            "n = (1 - b/sqrt(b^2 + 4 Delta^2))/2, integrated in closed form: "
+            "m (sqrt(b0^2 + 4 Delta^2) - b0)/8, b0 = 2 k0^2/m - mu_int - mu - sigma0.  Without it "
+            "C/(2 k0^2), which assumes n = C/k^4 already at k0.  Reporting only."
+        ),
+    )
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -1505,6 +1795,20 @@ def main() -> None:
     seeds = {spin: load_seed(path) for spin, path in paths.items()}
     mu_up_cube = float(seeds["up"]["mu_up"])
     mu_dn_cube = float(seeds["up"]["mu_dn"])
+    # 2026-10-07: chemical potential of the partner in the Sigma model beyond --k-update-max.
+    # With --high-k-internal-sigma0 the partner is the dressed particle, mu_other + sigma0_other.
+    high_k_mu_internal = {"up": mu_dn_cube, "down": mu_up_cube}
+    if args.high_k_internal_sigma0:
+        for _spin, _other in (("up", "down"), ("down", "up")):
+            _s0 = float(seeds[_other]["sigma0"])
+            if not np.isfinite(_s0):
+                raise ValueError(f"--high-k-internal-sigma0: sigma0 of the {_other} cube is not finite")
+            high_k_mu_internal[_spin] += _s0
+        print(
+            f"[density-clean] high-k partner mu: up<-{high_k_mu_internal['up']:.6g} "
+            f"down<-{high_k_mu_internal['down']:.6g} (mu + sigma0 of the other spin)",
+            flush=True,
+        )
     qff = float(
         np.sqrt(max(mu_up_cube, 0.0)) - np.sqrt(max(mu_dn_cube, 0.0))
     )
@@ -1545,8 +1849,22 @@ def main() -> None:
             # contiene sia Q = 0 sia l'anello FFLO, oltre non c'e' fisica.  2026-09-29: una
             # sola riga rotta nella coda UV della tabella (Q = 11.6 e 15.8, ReGamma^-1 ~ 0
             # contro -0.21 delle vicine) era diventata il massimo e si era presa il pin.
-            q_window = q_native <= 2.0 * qff
+            # La riga Q = 0 esatta e' esclusa come in disk-max (integrale angolare degenere nella bolla a griglia).
+            q_window = (q_native > 1.0e-9) & (q_native <= 2.0 * qff)
             iq = int(np.nanargmax(np.where(q_window, re_inv_native[:, iw], -np.inf)))
+        elif args.thouless_q_mode == "disk-max":
+            # 2026-10-14: massimo di ReGamma^-1(Q, 0) su tutto il disco 0 < Q <= qff, mai oltre qff (in 2D i
+            # massimi oltre qff sono errore numerico).  Con un subcritical delta piccolo il pin a un Q fisso
+            # (qff, oppure qff contro il fit a Q -> 0) lascia supercritico ogni punto del disco che lo superi di
+            # piu' di delta: li' Gamma^-1 > 0 a Omega = 0, polo di molecola a energia negativa, molecole occupate
+            # e densita' del minoritario in fuga (run d1e4 a delta 1e-4: 0.80-0.95 a Q ~ 0, 0.97 a 0.78 qff).
+            # Il massimo sul disco garantisce che nessun Q <= qff sia supercritico.  La riga Q = 0 esatta e'
+            # esclusa come in qff-or-zero (integrale angolare degenere nella bolla a griglia).
+            iq_ff = int(np.argmin(np.abs(q_native - qff)))
+            disk = (q_native > 1.0e-9) & (q_native <= max(qff, float(q_native[iq_ff])) + 1.0e-12)
+            iq = int(np.flatnonzero(disk)[np.argmax(re_inv_native[disk, iw])])
+            print(f"[density] disk-max: Q* = {q_native[iq]:.4f} ({q_native[iq] / qff:.3f} qff), "
+                  f"ReG^-1 = {re_inv_native[iq, iw]:+.6e} (qff {re_inv_native[iq_ff, iw]:+.6e})", flush=True)
         elif args.thouless_q_mode == "qff-or-zero":
             # In 2D i candidati fisici sono due: qff = kF_up - kF_dn esatto (tangenza) e Q = 0
             # (canale di molecola).  Come riga "Q = 0" si prende la piu' piccola Q > 0: la riga
@@ -1606,6 +1924,10 @@ def main() -> None:
             eta_floor_mode=str(args.eta_floor_mode),
             base_shift_override=_shift_override,
         )
+        if args.pair_pole_deposit:
+            shifted, _n_pole, _w_pole = pair_pole_deposit(shifted)
+            print(f"[density-clean] pair-pole-deposit: {_n_pole} poli molli piu' stretti del passo, "
+                  f"peso spostato {_w_pole:.4g}", flush=True)
         q = np.asarray(shifted["q"], dtype=float)
         omega_pair = np.asarray(shifted["omega"], dtype=float)
         a_pair = np.asarray(shifted["A_pair"], dtype=float)
@@ -1640,6 +1962,9 @@ def main() -> None:
         f"C={pair_contact:.12g}",
         flush=True,
     )
+
+####### qua inizia la parte di sigma, che la calcola chiamando le funzioni di sigma_engine.py
+
 
     k = np.asarray(seeds["up"]["k"], dtype=float)
     w_base = np.asarray(seeds["up"]["w_base"], dtype=float)
@@ -1709,6 +2034,8 @@ def main() -> None:
         dense = w_update[np.abs(w_update) <= float(args.sigma_omega_dense_half_width)]
         dense = dense[:: max(1, int(args.sigma_omega_dense_stride))]
         w_eval = np.unique(np.concatenate([w_eval, dense]))
+    if float(args.sigma_omega_ir) > 0.0:
+        w_eval = np.unique(np.concatenate([w_eval, w_update[np.abs(w_update) < float(args.sigma_omega_ir)]]))
     print(
         f"[density-clean] adaptive Sigma omega grid: {w_eval.size}/{w_update.size} nodes",
         flush=True,
@@ -1721,11 +2048,13 @@ def main() -> None:
             pair_q=q,
             pair_omega=omega_pair,
             pair_a=a_pair,
-            k_target=k[k_mask],
+            k_target=k[k_mask], #### k fernionico esterno
             omega_target=w_eval,
             physics=physics,
-            qff=pair_q_selected,
-            sigma_nk=int(args.sigma_nk),
+            # SIGMA_ANCHOR_QFF=1 (4 nov 2026): ancore delle righe k alla Q_FF teorica anche se il pin sta altrove: col pin
+            # sul massimo oltre Q_FF altrimenti 3-7 righe su 28 cambiano appena il pin si sposta (P 0.20-0.40).
+            qff=(float(qff) if os.environ.get("SIGMA_ANCHOR_QFF", "0") == "1" else pair_q_selected),
+            sigma_nk=int(args.sigma_nk), ### numero punti k fermionici interni all'integrale
             sigma_k_feature_fraction=float(args.sigma_k_feature_fraction),
             sigma_k_kf_offsets=tuple(float(x) for x in re.split(r"[,:]", str(args.sigma_k_kf_offsets)) if x.strip()),
             n_theta=int(args.n_theta),
@@ -1751,11 +2080,21 @@ def main() -> None:
         mu_internal = mu_dn_cube if spin == "up" else mu_up_cube
         if args.high_k_sigma_mode == "pair-contact":
             high_k_mask = k >= k_update_max - 1.0e-12
-            x = w_base[None, :] + k[high_k_mask, None] ** 2 / mass - mu_internal
+            x = w_base[None, :] + k[high_k_mask, None] ** 2 / mass - high_k_mu_internal[spin]
             full_im[high_k_mask] = (
                 -pair_delta2 * float(args.high_k_contact_eta)
                 / (x * x + float(args.high_k_contact_eta) ** 2)
             )
+        tail2d_params = None
+        if args.sigma_tail_2d:
+            # prima della traslazione: le righe k > k_update_max ereditano la coda della riga di bordo gia' continuata
+            full_im, tail2d_params, _edge_lo = sigma_tail_2d_extend(
+                full_im, k, w_base, k_update_max, float(args.w_update_min), float(args.w_update_max))
+            _fit = sum(1 for p_ in tail2d_params if p_ is not None)
+            print(f"[density-clean] sigma-tail-2d {spin}: {_fit} righe con coda 2D oltre w = {float(args.w_update_max):g}, "
+                  f"zero sotto {float(args.w_update_min):g} (|ImSigma| fresca al bordo basso max {_edge_lo:.2e})", flush=True)
+        if args.high_k_dress == "translate":
+            full_im = dress_high_k_translate(full_im, k, w_base, k_update_max, mass)
         full_im = np.minimum(full_im, 0.0)
         # 2026-09-17: ImSigma has a slow ~1/ln^2(omega) pair-continuum UV tail
         # (documented in project memory `project_sigma_kk_tail.md`) that a plain
@@ -2014,6 +2353,14 @@ def main() -> None:
             full_re = np.asarray(
                 [kk_re_pv_linear(w_base, row) for row in full_im], dtype=float
             )
+        if tail2d_params is not None:
+            if sigma_kk_mode != "legacy":
+                raise ValueError("--sigma-tail-2d vale solo con SIGMA_KK_MODE=legacy")
+            _tail_re = sigma_tail_2d_kk(k, w_base, tail2d_params, k_update_max, mass)
+            full_re = full_re + _tail_re
+            print(f"[density-clean] sigma-tail-2d {spin}: KK della coda oltre w = {float(w_base[-1]):g} su ReSigma(k, 0) "
+                  f"da {_tail_re[:, int(np.argmin(np.abs(w_base)))].min():+.3f} a "
+                  f"{_tail_re[:, int(np.argmin(np.abs(w_base)))].max():+.3f}", flush=True)
         fresh[spin] = (full_re, full_im)
 
     for spin in ("up", "down"):
@@ -2058,6 +2405,7 @@ def main() -> None:
                     sigma0_density_kmax=sigma0_density_kmax,
                     density_target=target[spin],
                     pole_refind_n_local=int(args.pole_refind_n_local),
+                    pole_all_roots=bool(args.pole_all_roots),
                     density_contact_tail=bool(args.density_contact_tail),
                     density_contact_override=pair_contact,
                     high_k_contact_start=(
@@ -2066,10 +2414,9 @@ def main() -> None:
                     high_k_contact_delta2=(
                         pair_delta2 if args.high_k_sigma_mode == "pair-contact" else np.nan
                     ),
-                    high_k_contact_mu_internal=(
-                        mu_dn_cube if spin == "up" else mu_up_cube
-                    ),
+                    high_k_contact_mu_internal=high_k_mu_internal[spin],
                     high_k_contact_eta=float(args.high_k_contact_eta),
+                    high_k_dress=(args.high_k_dress == "translate"),
                 )
             nk = occupied_nk(a, w)
             sums = row_sum_rule(a, w)
@@ -2087,13 +2434,34 @@ def main() -> None:
                 )
                 nk = nk + dn_pole
                 sums = sums + ds_pole
+            tail_model = np.nan
+            if args.density_tail_model and args.high_k_sigma_mode == "pair-contact":
+                # closed-form integral of the model's own n(k) beyond k_update_max (2026-10-07)
+                s0_tail = float(sigma0) if np.isfinite(float(sigma0)) else float(seeds[spin]["sigma0"])
+                b0 = (2.0 * float(k_update_max) ** 2 / mass - high_k_mu_internal[spin]
+                      - float(mu_external[spin]) - s0_tail)
+                tail_model = mass * (np.sqrt(b0 * b0 + 4.0 * float(pair_delta2)) - b0) / 8.0
             density_total, density_captured, density_tail, contact = density_with_contact_tail(
                 k, nk, bool(args.density_contact_tail),
                 contact_override=pair_contact,
                 contact_tail_start=(
                     k_update_max if args.high_k_sigma_mode == "pair-contact" else np.nan
                 ),
+                tail_override=tail_model,
             )
+            if args.density_eta_tail_subtract:
+                # analytic eta tail of the QP poles on the grid part (k <= tail start), 2026-10-08
+                s0_eta = float(sigma0) if np.isfinite(float(sigma0)) else float(seeds[spin]["sigma0"])
+                w_lo, w_hi = float(np.min(w)), float(np.max(w))
+                xi_eta = np.asarray(k, dtype=float) ** 2 / mass - float(mu_external[spin]) - s0_eta
+                gain = np.where(xi_eta > 3.0 * eta, eta / np.pi * (1.0 / np.maximum(xi_eta, 1e-300) - 1.0 / (xi_eta - w_lo)), 0.0)
+                loss = np.where(xi_eta < -3.0 * eta, eta / np.pi * (1.0 / np.maximum(-xi_eta, 1e-300) - 1.0 / (w_hi - xi_eta)), 0.0)
+                k_eta_max = (float(k_update_max) if args.high_k_sigma_mode == "pair-contact" else float(np.max(k)))
+                m_eta = np.asarray(k, dtype=float) <= k_eta_max + 1.0e-12
+                eta_leak = float(np.trapezoid((np.asarray(k) * (gain - loss))[m_eta], np.asarray(k)[m_eta]))
+                density_total = density_total - eta_leak
+                density_captured = density_captured - eta_leak
+                results[label][f"density_eta_leak_{spin}"] = eta_leak
             results[label][f"nk_{spin}"] = nk
             results[label][f"sum_{spin}"] = sums
             results[label][f"density_{spin}"] = density_total
@@ -2118,6 +2486,7 @@ def main() -> None:
                     sigma0_mode="none",
                     sigma0_density_kmax=sigma0_density_kmax,
                     pole_refind_n_local=int(args.pole_refind_n_local),
+                    pole_all_roots=bool(args.pole_all_roots),
                     density_contact_tail=bool(args.density_contact_tail),
                     density_contact_override=pair_contact,
                 )

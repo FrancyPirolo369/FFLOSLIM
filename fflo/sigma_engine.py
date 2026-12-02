@@ -327,6 +327,9 @@ def _pn_qp_tables(
     n_e = eps_tab.size
     p_star = np.full((max_poles, n_e), np.nan)
     gam_p = np.full((max_poles, n_e), np.nan)
+    gam_true = np.full((max_poles, n_e), np.nan)
+    p_all = np.full((max_poles, n_e), np.nan)       # every regular crossing, for SIGMA_PN_CELL_WINDOW
+    gam_all = np.full((max_poles, n_e), np.nan)
     wgt_p = np.zeros((max_poles, n_e))
     sgnb = np.signbit(F)
     flips = sgnb[1:, :] != sgnb[:-1, :]
@@ -341,6 +344,8 @@ def _pn_qp_tables(
                 continue
             slope = abs(float(dFdp))
             gm = float((g[i0, je] * (1 - t) + g[i0 + 1, je] * t) / slope)
+            p_all[m, je] = p_fine[i0] + t * dp
+            gam_all[m, je] = max(gm, 1e-12)
             # ring treatment ONLY for sharp, well-defined poles: broad ones
             # (gm large) are resolved by the uniform theta grid; weak-slope
             # crossings (|dF/dp| small, band edges) have unbounded residue
@@ -373,8 +378,113 @@ def _pn_qp_tables(
             # today (narrow Lorentzian, too-small width floor, evaluated near
             # its own singularity), different location.
             gam_p[m, je] = max(gm, 1e-3)
+            gam_true[m, je] = max(gm, 1e-12)   # unfloored width in p, for SIGMA_PN_CELL_WINDOW
             wgt_p[m, je] = activation / slope
-    return dict(p_star=p_star, gam_p=gam_p, wgt_p=wgt_p)
+    return dict(p_star=p_star, gam_p=gam_p, wgt_p=wgt_p, gam_true=gam_true, p_all=p_all, gam_all=gam_all)
+
+
+
+_R_CORE = 50.0   # core of the cell window, in pole widths
+
+
+def _cell_window_correction(q, kv, eps_c, vals, theta_cut, n_theta, ring, j0, j1, eval_internal, *,
+                            n_nodes=24, window_gamma=16.0):
+    """Exact-window correction on WHOLE theta cells (2026-10-08, SIGMA_PN_CELL_WINDOW).
+
+    The base theta average gives every node the weight of its cell.  The old exact window replaced, around
+    each sharp internal pole, the integral of the LINEAR INTERPOLANT of the nodes over a window of
+    +-W gam_p in p, with gam_p floored at 1e-3.  At large p the true pole is much narrower (eta/(2p) ~ 6e-5 at
+    p = 8 for the contact-model QPs beyond k_update_max) and the window is narrower than a theta cell, so a
+    node that falls on the pole is only partly removed: the result depends on where the nodes fall and does
+    not converge in n_theta (P0p90_L6c it3, Sigma_dn k = 7.95: satellite weight / 4C = 1.18, 1.03, 0.92 at
+    n_theta 32, 64, 128).
+
+    Here, for every sharp pole, the cell containing it and its two neighbours are replaced exactly: their
+    node contributions (value x cell width) are removed and the integral of the full A over the same cells
+    is added, with Gauss-Legendre nodes in u, theta = theta* + g tan(u), g = true pole width in theta
+    (linear regime gam_p / |dp/dtheta|, quadratic at the arc ends).  A cell claimed by several poles is
+    integrated once, around the nearest one.  Returns the correction for T[:, j0:j1] (mirror included)."""
+    q = np.asarray(q, dtype=float)
+    nq, nt, ne = vals.shape
+    dth = np.maximum(np.asarray(theta_cut, dtype=float), 1.0e-300) / float(n_theta)
+    su, sw = np.polynomial.legendre.leggauss(int(n_nodes))
+    so, wo = np.polynomial.legendre.leggauss(max(4, int(n_nodes) // 2))
+    cells, thetas, widths, oks = [], [], [], []
+    denom = 2.0 * q[:, None] * float(kv)
+    for ps_a, _gm_a, wg_a, gt_a in ring:
+        ps = ps_a[j0:j1]; wg = wg_a[j0:j1]; gt = gt_a[j0:j1]
+        use = np.isfinite(ps) & (wg > 0.0) & np.isfinite(gt)
+        if not np.any(use):
+            continue
+        pss = np.where(use, ps, 1.0)
+        gp = np.where(use, gt, 1.0)
+        x = (q[:, None] ** 2 + kv * kv - pss[None, :] ** 2) / np.maximum(denom, 1.0e-12)
+        # a pole just outside the arc still reaches it through its Lorentzian tail
+        tol = window_gamma * gp[None, :] * pss[None, :] / np.maximum(q[:, None] * kv, 1.0e-12)
+        inside = use[None, :] & (denom > 1.0e-12) & (x > -1.0 - tol) & (x < 1.0 + tol)
+        th = np.arccos(np.clip(x, -1.0, 1.0))
+        inside &= th <= theta_cut[:, None] + dth[:, None]
+        th = np.minimum(th, theta_cut[:, None])
+        qk = q[:, None] * kv
+        dpdth = qk * np.sin(th) / np.maximum(pss[None, :], 1.0e-12)
+        curv = np.sqrt(0.5 * gp[None, :] * qk / np.maximum(pss[None, :], 1.0e-12))
+        g_th = gp[None, :] / np.maximum(np.abs(dpdth) + curv, 1.0e-300)
+        g_th = np.clip(g_th, 1.0e-9 * dth[:, None], 10.0 * dth[:, None])
+        ic = np.clip(np.floor(th / dth[:, None]).astype(int), 0, nt - 1)
+        for off in (-1, 0, 1):
+            cell = ic + off
+            cells.append(np.clip(cell, 0, nt - 1))
+            thetas.append(th)
+            widths.append(g_th)
+            oks.append(inside & (cell >= 0) & (cell <= nt - 1))
+    if not cells:
+        return 0.0
+    cell = np.stack(cells); thp = np.stack(thetas); gth = np.stack(widths); ok = np.stack(oks)
+    nc = cell.shape[0]
+    dist = np.abs((cell + 0.5) * dth[None, :, None] - thp)
+    keep = ok.copy()
+    for a in range(nc):
+        for b in range(nc):
+            if a != b:
+                better = ok[b] & (cell[b] == cell[a]) & ((dist[b] < dist[a]) | ((dist[b] == dist[a]) & (b < a)))
+                keep[a] &= ~better
+    vq = np.transpose(vals, (0, 2, 1))                      # (q, eps, theta)
+    out = np.zeros((nq, ne))
+    for a in range(nc):
+        if not np.any(keep[a]):
+            continue
+        base = np.take_along_axis(vq, cell[a][:, :, None], axis=2)[:, :, 0] * dth[:, None]
+        th_lo = cell[a] * dth[:, None]
+        th_hi = th_lo + dth[:, None]
+        g = gth[a]; t0 = thp[a]
+        # cell = [th_lo, th_hi] split into: |theta - t0| <= R g (tan map, exact for the Lorentzian) and the two
+        # outer pieces (Gauss-Legendre in ln|theta - t0|: both the 1/d^2 tail and a flat background are smooth)
+        a_in = np.clip(t0 - _R_CORE * g, th_lo, th_hi)
+        b_in = np.clip(t0 + _R_CORE * g, th_lo, th_hi)
+        ua = np.arctan((a_in - t0) / g)
+        ub = np.arctan((b_in - t0) / g)
+        um = 0.5 * (ua + ub); uh = 0.5 * (ub - ua)
+        u = um[:, :, None] + uh[:, :, None] * su[None, None, :]
+        tn = np.tan(u)
+        nodes = [t0[:, :, None] + g[:, :, None] * tn]
+        weights = [uh[:, :, None] * sw[None, None, :] * g[:, :, None] * (1.0 + tn * tn)]
+        for side, near, far in ((-1.0, th_hi, th_lo), (1.0, th_lo, th_hi)):
+            # distances d = side (theta - t0) of this side of the cell, outside the core
+            d_lo = np.maximum(_R_CORE * g, side * (near - t0))
+            d_far = side * (far - t0)
+            empty = d_far <= d_lo
+            l_lo = np.log(np.maximum(d_lo, 1.0e-300)); l_hi = np.log(np.maximum(np.where(empty, d_lo, d_far), 1.0e-300))
+            lm = 0.5 * (l_lo + l_hi); lh = np.where(empty, 0.0, 0.5 * (l_hi - l_lo))
+            d = np.exp(lm[:, :, None] + lh[:, :, None] * so[None, None, :])
+            nodes.append(t0[:, :, None] + side * d)
+            weights.append(lh[:, :, None] * wo[None, None, :] * d)
+        thn = np.clip(np.concatenate(nodes, axis=2), 0.0, np.pi)
+        wn = np.concatenate(weights, axis=2)
+        pn = np.sqrt(np.maximum(q[:, None, None] ** 2 + kv * kv - 2.0 * q[:, None, None] * kv * np.cos(thn), 0.0))
+        en = np.broadcast_to(np.asarray(eps_c, dtype=float)[None, :, None], pn.shape)
+        exact = np.sum(eval_internal(pn, en) * wn, axis=2)
+        out += np.where(keep[a], exact - base, 0.0)
+    return 2.0 * out                                          # mirror window (2 pi - theta)
 
 
 def _im_sigma_row_pair_native(
@@ -482,6 +592,18 @@ def _im_sigma_row_pair_native(
     _exact_cut = str(
         os.environ.get("SIGMA_PN_ANGLE_EXACT_CUT", "0")
     ).strip().lower() not in {"", "0", "false", "no", "off"}
+    # SIGMA_PN_THETA_KREF (2026-10-08, opt-in, 0 = off): the partner energy varies with the angle as
+    # 2 q k sin(theta), so a fixed theta grid gets coarser in energy as k grows.  n_theta -> n_theta k / KREF
+    # above k = KREF.
+    _kref = float(os.environ.get("SIGMA_PN_THETA_KREF", "0") or 0.0)
+    if _kref > 0.0:
+        n_theta = max(int(n_theta), int(np.ceil(int(n_theta) * float(kv) / _kref)))
+    # SIGMA_PN_CELL_WINDOW (2026-10-08, opt-in): exact-window correction on whole theta cells with nodes
+    # concentrated on the true pole width, see _cell_window_correction.
+    _cell_window = str(os.environ.get("SIGMA_PN_CELL_WINDOW", "0")).strip().lower() not in {"", "0", "false", "no", "off"}
+    _cell_nodes = int(os.environ.get("SIGMA_PN_CELL_NODES", "24"))
+    # SIGMA_PN_OMEGA_UNION (2026-10-08, opt-in): Omega integral on the union of pair-table and fermion-table nodes
+    _omega_union = str(os.environ.get("SIGMA_PN_OMEGA_UNION", "0")).strip().lower() not in {"", "0", "false", "no", "off"}
     if _exact_cut:
         _pm = float(p_int_max)
         _arc_lo = np.abs(q - kv)
@@ -515,10 +637,21 @@ def _im_sigma_row_pair_native(
     eps_pos = 0.5 * np.exp(np.linspace(0.0, np.log(max(eps_hi, 1.0) / 0.5), n_str))
     eps_neg = -0.5 * np.exp(np.linspace(0.0, np.log(max(-eps_lo, 1.0) / 0.5), n_str))
     eps_tab = np.unique(np.concatenate([eps_neg[::-1], eps_core, eps_pos]))
+    # SIGMA_PN_EPS_IR (2026-10-26, opt-in, 0 = spento): nodi geometrici in eps da +-SIGMA_PN_EPS_IR fino al passo del
+    # nucleo, SIGMA_PN_EPS_IR_PPD per decade.  La media del partner T(q, eps) della coppia critica a Q* ha una buca larga
+    # ~1e-3 attorno a eps = 0 (superficie di Fermi dell'altro spin vista di striscio); col solo nucleo a passo 2e-3 la
+    # retta fra i nodi la riempie: |ImSigma_dn(w = -7e-4)| +78% sulla riga della tangenza a 0.85 cv it13, contro la forza
+    # bruta out/report_20261022/sigma_bench/integrand_tangency.py.
+    _eps_ir = float(os.environ.get("SIGMA_PN_EPS_IR", "0") or 0.0)
+    if _eps_ir > 0.0:
+        _ppd = float(os.environ.get("SIGMA_PN_EPS_IR_PPD", "10"))
+        _ir = np.geomspace(_eps_ir, _eps_core_dw, max(2, int(np.ceil(np.log10(_eps_core_dw / _eps_ir) * _ppd)) + 1))
+        eps_tab = np.unique(np.concatenate([eps_tab, -_ir, _ir]))
     eps_tab = eps_tab[(eps_tab >= eps_lo - 1.0) & (eps_tab <= eps_hi + 1.0)]
 
     # r34 kjac-ring: interpolate the k-independent pole tables onto eps_tab
     ring = None
+    cell_ring = None
     if qp_tab is not None:
         eps_src = np.asarray(qp_tab["eps_src"], dtype=float)
         ring = []
@@ -532,7 +665,21 @@ def _im_sigma_row_pair_native(
                 wg = wg * np.clip(frac, 0.0, 1.0)
             else:
                 wg = np.where(frac > 0.99, wg, 0.0)   # only where the pole branch exists cleanly
-            ring.append((ps, gm, wg))
+            gt_src = qp_tab.get("gam_true", qp_tab["gam_p"])[m]
+            gt = np.interp(eps_tab, eps_src, gt_src, left=np.nan, right=np.nan)
+            ring.append((ps, gm, wg, gt))
+        # SIGMA_PN_CELL_WINDOW integrates the full A over whole cells, so it does not need the control-variate
+        # gate (sharpness / slope) that keeps the old ring off flat, heavy branches (the minority near kF_dn as
+        # internal fermion of Sigma_up): it gets every crossing, with its true width.
+        cell_ring = []
+        if "p_all" in qp_tab:
+            for m in range(qp_tab["p_all"].shape[0]):
+                pa_m = np.interp(eps_tab, eps_src, qp_tab["p_all"][m], left=np.nan, right=np.nan)
+                ga_m = np.interp(eps_tab, eps_src, qp_tab["gam_all"][m], left=np.nan, right=np.nan)
+                ok_m = np.interp(eps_tab, eps_src, np.isfinite(np.asarray(qp_tab["p_all"][m], float)).astype(float))
+                cell_ring.append((pa_m, ga_m, np.where(ok_m > 0.99, 1.0, 0.0), ga_m))
+        else:
+            cell_ring = ring
 
     T = np.empty((q.size, eps_tab.size), dtype=float)
     chunk = 64
@@ -545,7 +692,7 @@ def _im_sigma_row_pair_native(
         vals = np.where(p_ok[:, :, None], vals, 0.0)
         if ring is not None and not exact_ring:
             # subtract the QP Lorentzians at the theta nodes...
-            for ps_a, gm_a, wg_a in ring:
+            for ps_a, gm_a, wg_a, _gt_a in ring:
                 ps = ps_a[j0:j1]; gm = gm_a[j0:j1]; wg = wg_a[j0:j1]
                 use = np.isfinite(ps) & (wg > 0.0)
                 if not np.any(use):
@@ -568,7 +715,13 @@ def _im_sigma_row_pair_native(
                     L = np.where(use[None, None, :] & p_ok[:, :, None] & (np.abs(dpp) <= 8.0 * gm[None, None, :]), L, 0.0)
                 vals = vals - L
         T[:, j0:j1] = vals.mean(axis=1) * theta_weight   # smooth remainder: short theta is enough
-        if ring is not None:
+        if cell_ring and exact_ring and _exact_cut and _cell_window:
+            T[:, j0:j1] = T[:, j0:j1] + _cell_window_correction(
+                q, float(kv), eps_tab[j0:j1], vals, theta_star, int(n_theta), cell_ring, j0, j1,
+                eval_internal, n_nodes=_cell_nodes,
+                window_gamma=float(os.environ.get("SIGMA_PN_EXACT_WINDOW_GAMMA", "16")),
+            )
+        elif ring is not None:
             # ...and add int dtheta L(p(theta)) via a dedicated fine theta-window
             # around each ring crossing (L is analytic: pure arithmetic, no
             # eval_internal; robust at arc tangency where closed forms diverge).
@@ -577,7 +730,7 @@ def _im_sigma_row_pair_native(
                 su, sw = np.polynomial.legendre.leggauss(n_win)
             else:
                 su = np.linspace(-1.0, 1.0, n_win)
-            for ps_a, gm_a, wg_a in ring:
+            for ps_a, gm_a, wg_a, _gt_a in ring:
                 ps = ps_a[j0:j1]; gm = gm_a[j0:j1]; wg = wg_a[j0:j1]
                 use2 = np.isfinite(ps) & (wg > 0.0) & (ps <= float(p_int_max) + 0.5)
                 if not np.any(use2):
@@ -706,6 +859,14 @@ def _im_sigma_row_pair_native(
             else:
                 pieces.append(np.array([b0]))
         seg_f = np.concatenate(pieces)
+        if _omega_union:
+            # 2026-10-08: the integrand is A_pair(Q, Omega) T(q, Omega - w), both piecewise linear on their own
+            # nodes.  The trapezoid on the pair nodes alone aliases the structure of T (eps_tab step 2e-3 near 0
+            # against pair cells of 3e-3..2e-2 beyond |Omega| = 0.1): ImSigma_up(kF_up, w) wiggled by ~9% RMS at
+            # P0p90_L6c.  Integrate on the union of both sets of breakpoints.
+            e_nodes = eps_tab + float(w_ext)
+            e_nodes = e_nodes[(e_nodes > lo + 1e-12) & (e_nodes < hi - 1e-12)]
+            seg_f = np.unique(np.concatenate((seg_f, e_nodes)))
         ap_seg = np.empty((q.size, seg_f.size), dtype=float)
         for iq in range(q.size):
             ap_seg[iq] = np.interp(seg_f, om, ap[iq])

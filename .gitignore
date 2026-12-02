@@ -11,3 +11,9 @@ iter[0-9][0-9][0-9]/
 
 # duplicato .txt di PIPELINE_MAP.md
 PIPELINE_MAP.txt
+
+# dati locali: cube e tabelle (2026-10-22)
+/A_komega_*.npz
+/pair/
+/seeds_warm/
+/banco/**/*.npz
