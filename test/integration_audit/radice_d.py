@@ -157,14 +157,22 @@ def esci(riga):
     sys.exit(0)
 
 
-# ---- bersaglio: il critico di riferimento alla ricetta corrente ----
-fc = f"{R}/{a.critico}.npz"
-tc, uc = ultima_esecuzione(f"{R}/{a.critico}.log")
-if not (os.path.exists(fc) and campo(tc, "RICETTA") == RID and "convergenza:" in uc):
-    esci(f"FERMO {PS} critico {a.critico} non pronto (assente, ricetta diversa o non convergente)")
-Pc = float(re.match(r"M([\d.]+)", a.critico).group(1))
-dc = float(campo(tc, "DELTA"))
-G, _ = g_statico(fc, dc, Pc)
+# ---- bersaglio: il critico di riferimento alla ricetta corrente, oppure G_SERIE (26 nov: coupling dato come numero, es. -1.5,
+# per una serie il cui g_c cade fra due critici esistenti; vale alla NW della ricetta; serve RADICE_ID) ----
+G_SERIE = os.environ.get("G_SERIE", "").strip()
+if G_SERIE:
+    if not RID_SERIE:
+        esci(f"FERMO {PS} G_SERIE {G_SERIE} senza RADICE_ID: la serie a coupling dato ha bisogno di un nome")
+    G, dc, ORIGINE_G = float(G_SERIE), math.nan, f"G_SERIE (fissato a mano, NW della ricetta)"
+else:
+    fc = f"{R}/{a.critico}.npz"
+    tc, uc = ultima_esecuzione(f"{R}/{a.critico}.log")
+    if not (os.path.exists(fc) and campo(tc, "RICETTA") == RID and "convergenza:" in uc):
+        esci(f"FERMO {PS} critico {a.critico} non pronto (assente, ricetta diversa o non convergente)")
+    Pc = float(re.match(r"M([\d.]+)", a.critico).group(1))
+    dc = float(campo(tc, "DELTA"))
+    G, _ = g_statico(fc, dc, Pc)
+    ORIGINE_G = f"g di {a.critico} (d {dc:g})"
 
 # ---- storie a questa P ----
 storie = []
@@ -194,7 +202,7 @@ conv = [s for s in storie if s["conv"]]
 for s in conv:
     s["g"], s["qstar"] = g_statico(s["f"], s["d"])
 conv.sort(key=lambda s: s["d"])
-righe = [f"# P {PS}  serie '{RID_SERIE or '-'}' (storie M{PS}{PFX}<d>)  bersaglio G {G:.6f} = g di {a.critico} (d {dc:g})  "
+righe = [f"# P {PS}  serie '{RID_SERIE or '-'}' (storie M{PS}{PFX}<d>)  bersaglio G {G:.6f} = {ORIGINE_G}  "
          f"ricetta {RID} (NW {os.environ['NW']})  tol {a.tol:g}",
          "#      d            g          g-G       tipo      it  Q*/Q_FF  storia"]
 for s in conv:

@@ -386,7 +386,15 @@ CONFIG = [
     ("impi-sub-omega-min", 0.0, "env IMPI_SUB_OMEGA_MIN per pairbuild: sottrazione A0 della bolla solo per |Omega| >= "
                                  "questo valore, A A da solo sotto (2026-11-02, banco 0.90: vicino a kF la sottrazione mette "
                                  "una gobba lineare in Q, serve solo nel continuo vestito).  0 = ovunque"),
-    ("sigma-eps-ir", 0.0,        "env SIGMA_PN_EPS_IR per density: nodi in eps geometrici da +-valore al passo del nucleo (10 per "
+    ("impi-picchi-omega-max", 0.0, "env IMPI_PICCHI_OMEGA_MAX per pairbuild (23 nov, freq_reali): a 0 < |Omega| <= valore "
+                                 "la ImPi della griglia e' sostituita da fflo.impi_picchi (quadrature che seguono i picchi QP, "
+                                 "nessuna sottrazione) sulle righe 0.8 Q_FF .. kF_up + kF_dn + 0.3.  La griglia sovrastima ~2x "
+                                 "a |Omega| 1e-3 negli stati lontani dalla criticita' (0.70 dfixg), entro 1-2% da 0.3.  0 = spento"),
+    ("bolla-snella", False,     "23 nov (freq_reali): env IMPI_PARTNER_TABLE_NGEO=300 + IMPI_PARTNER_NU_SNELLA=1 per pairbuild: la "
+                                 "tabella del partner (80% del tempo della bolla) su ~1/3 dei nodi in nu (3000 -> 300 geometrici "
+                                 "per lato, reticolo in eps riflesso solo per |nu| <= 0.12).  CPU della bolla /2.2, ReGamma^-1 "
+                                 "entro 2.7e-6 fino a 5 Q_FF e 6.7e-6 a Q massimo (banco 0.70 cuba 17)"),
+    ("sigma-eps-ir", 0.0,      "env SIGMA_PN_EPS_IR per density: nodi in eps geometrici da +-valore al passo del nucleo (10 per "
                                  "decade) nella media del partner di Sigma.  Contro la forza bruta (26 ott): ImSigma a |w| < 4e-3 "
                                  "sbagliata del 20-90% a 0.98 e fino al 57% a 0.85 senza, 1-6% con 1e-7.  0 = spento"),
     ("sigma-ring-eps-core", 0.0, "env SIGMA_PN_RING_EPS_CORE per density: passo del nucleo |eps|<=1 della griglia in energia delle "
@@ -679,6 +687,11 @@ def main(argv=None):
         env["IMPI_NO_SUB"] = "1"
     if cfg["impi_sub_omega_min"] > 0.0:
         env["IMPI_SUB_OMEGA_MIN"] = f"{cfg['impi_sub_omega_min']:g}"
+    if cfg["impi_picchi_omega_max"] > 0.0:
+        env["IMPI_PICCHI_OMEGA_MAX"] = f"{cfg['impi_picchi_omega_max']:g}"
+    if cfg["bolla_snella"]:
+        env["IMPI_PARTNER_TABLE_NGEO"] = "300"
+        env["IMPI_PARTNER_NU_SNELLA"] = "1"
     if cfg["sigma_eps_ir"] > 0.0:
         env["SIGMA_PN_EPS_IR"] = f"{cfg['sigma_eps_ir']:g}"
     if cfg["coherent_k_graded_n"] > 0:
@@ -785,6 +798,8 @@ def main(argv=None):
             + (f" sigma_dense_w={cfg['sigma_omega_dense_w']:g}/{cfg['sigma_omega_dense_stride']}"
                if cfg["sigma_omega_dense_w"] > 0 else "")
             + (f" sigma_k_kf={cfg['sigma_k_kf_offsets']}" if cfg["sigma_k_kf_offsets"] else "")
+            + (f" IMPI_PICCHI={cfg['impi_picchi_omega_max']:g}" if cfg["impi_picchi_omega_max"] > 0.0 else "")
+            + (" BOLLA_SNELLA" if cfg["bolla_snella"] else "")
             + " ===")
         cmd = [sys.executable, "-m", "fflo.pairbuild",
                "--up", up, "--down", down, "--out-dir", pb,

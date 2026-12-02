@@ -158,17 +158,23 @@ for s, kf in (("u", ku), ("d", kd)):
         motivi.append(f"Z_{nome} {rz.max():.2e}")
 # coupling: (a) bersaglio comune ALLA QUADRATURA DI RIFERIMENTO: g dello stato e g del critico, entrambi statici a NW_REF;
 # (b) stabilita' in quadratura (informativa): g dello stato a NW_REF contro quello alla ricetta
-fcr = f"{R}/{CRITICO}.npz"
-tcr = open(f"{R}/{CRITICO}.log", errors="ignore").read() if os.path.exists(f"{R}/{CRITICO}.log") else ""
-dcr = re.findall(r"\bDELTA ([^ )]+)", tcr)
-if not (os.path.exists(fcr) and dcr):
-    fine(f"NON_VERIFICATO {PS} {a.candidato}: manca il critico {CRITICO} per il bersaglio a NW {NW_REF}", det)
-Pc = float(re.match(r"M([\d.]+)", CRITICO).group(1))
-G_ref = g_statico(fcr, float(dcr[-1]), Pc)
+# G_SERIE (26 nov): coupling dato come numero (serie senza critico di riferimento).  E' definito alla NW della ricetta: a NW_REF il
+# confronto e' con lo stesso numero, quindi include lo spostamento in quadratura dello stato (~1-3e-4, riportato qui sotto), << TOL_G
+G_SERIE = os.environ.get("G_SERIE", "").strip()
+if G_SERIE:
+    G_ref, nome_rif = float(G_SERIE), "G_SERIE"
+else:
+    fcr = f"{R}/{CRITICO}.npz"
+    tcr = open(f"{R}/{CRITICO}.log", errors="ignore").read() if os.path.exists(f"{R}/{CRITICO}.log") else ""
+    dcr = re.findall(r"\bDELTA ([^ )]+)", tcr)
+    if not (os.path.exists(fcr) and dcr):
+        fine(f"NON_VERIFICATO {PS} {a.candidato}: manca il critico {CRITICO} per il bersaglio a NW {NW_REF}", det)
+    Pc = float(re.match(r"M([\d.]+)", CRITICO).group(1))
+    G_ref, nome_rif = g_statico(fcr, float(dcr[-1]), Pc), f"critico {CRITICO}"
 d_c = float(re.findall(r" FATTO \S+ ([\d.e+-]+) ", fatti[-1])[0]) if fatti else math.nan
 g_ref = g_statico(fc, d_c, P) if math.isfinite(d_c) else math.nan
 det.append(f"g a NW {NW_RIC} (ricetta, FATTO) {g_ric:+.6f};  a NW {NW_REF}: stato {g_ref:+.6f} (log della verifica {g4480:+.5f}), "
-           f"critico {CRITICO} {G_ref:+.6f};  stato - bersaglio a NW {NW_REF}: {g_ref - G_ref:+.2e};  "
+           f"{nome_rif} {G_ref:+.6f};  stato - bersaglio a NW {NW_REF}: {g_ref - G_ref:+.2e};  "
            f"stabilita' in quadratura dello stato: {g_ref - g_ric:+.2e}")
 if not math.isfinite(g_ref - G_ref) or abs(g_ref - G_ref) > TOL_G:
     motivi.append(f"g - G a NW {NW_REF} {g_ref - G_ref:+.2e}")

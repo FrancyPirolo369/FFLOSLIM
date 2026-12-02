@@ -468,9 +468,13 @@ def _sk_poli(a):
             v = np.log(r) / (g1 - g0)
         return np.where(np.abs(r - 1.0) < 1e-6, 2.0 / (g0 + g1), v) * dQ
 
+    a_ir = _P.get("a_ir")
+
     def gi(O):
         ao = abs(O)
-        if ao >= om_[jc]:
+        if a_ir is not None and ao < om_[1]:                         # G_IR=pot (23 nov): come in _gi_vec
+            g = ginv[:, 0] + (ginv[:, 1] - ginv[:, 0]) * (ao / om_[1]) ** a_ir
+        elif ao >= om_[jc]:
             if ao >= ol:
                 hh = h[:, -1]
             else:
@@ -550,6 +554,7 @@ def _gi_vec(Os):
             X[oltre] = h[:, -1].real[None, :] + 1j * h[:, -1].imag[None, :] * (ol / ao[oltre])[:, None]
         if alto.any():
             X[alto] = X[alto] - np.log(a0[None, :] - 1j * ao[alto][:, None]) / (8 * np.pi)
+        _sotto_ir(X, ao)
         return np.where((Os < 0)[:, None], np.conj(X), X)
     x = np.log(np.maximum(ao, om_[0]))
     alto = ao >= om_[jc]
@@ -562,7 +567,23 @@ def _gi_vec(Os):
     if coda == "1/O" and oltre.any():
         X[oltre] = h[:, -1].real[None, :] + 1j * h[:, -1].imag[None, :] * (ol / ao[oltre])[:, None]
     X = X - np.where(alto[:, None], np.log(a0[None, :] - 1j * ao[:, None]) / (8 * np.pi), 0.0)
+    _sotto_ir(X, ao)
     return np.where((Os < 0)[:, None], np.conj(X), X)
+
+
+def _sotto_ir(X, ao):
+    """G_IR=pot (23 nov 2026, delta -> 0): sotto il primo nodo dinamico om_[1] Gamma^-1(Q, iO) = Gamma^-1(Q, 0) + [Gamma^-1(Q, iO_1) -
+    Gamma^-1(Q, 0)] (O/O_1)^a(Q), a dai primi due nodi dinamici (passo()).  Di default (G_IR=statico) sotto om_[0] = 0.01 O_1 resta il
+    valore statico congelato e fra om_[0] e O_1 la lineare in ln O: a delta 1e-6 pesa ~1e-9, a delta 0 Gamma^-1(Q*, 0) = 0 e il tratto
+    diventa un artefatto che dipende dalla maglia in Q.  In place su X (O.size, Nq), prima del coniugio per O < 0."""
+    a_ir = _P.get("a_ir")
+    if a_ir is None:
+        return
+    om1 = _P["om_"][1]
+    sotto = ao < om1
+    if sotto.any():
+        g0, g1 = _P["ginv"][:, 0], _P["ginv"][:, 1]
+        X[sotto] = g0[None, :] + (g1 - g0)[None, :] * (ao[sotto][:, None] / om1) ** _P["a_ir"][None, :]
 
 
 def _celle(g):
@@ -641,6 +662,15 @@ def _sig_w(a):
 
 
 def passo(tu, td, P, pin):
+    """un passo del ciclo: Gamma dallo stato d'ingresso (parte_gamma), poi Sigma per tutti i k (parte_sigma)"""
+    info = parte_gamma(tu, td, P, pin)
+    ou, od = parte_sigma(tu, td)
+    info["tempi"] = (info["tempi"][0], 0.0, time.time() - info.pop("t1"))      # Sigma = da fine bolla (come prima: <S> compreso)
+    return ou, od, info
+
+
+def parte_gamma(tu, td, P, pin, tab=None):
+    """bolla, Gamma^-1 sulla maglia in Q e tutto cio' che serve a Sigma (in _P); tab = tabella della bolla gia' calcolata (prove)"""
     mu, md = 1 + P, 1 - P
     ku, kd = np.sqrt(mu), np.sqrt(md)
     qff = ku - kd
@@ -648,12 +678,15 @@ def passo(tu, td, P, pin):
     _P.update(su=su, sd=sd)
     q = np.unique(m.righe_q(mu, md))
     t0 = time.time()
-    if os.environ.get("POLI_RESTO_PIENO", "0") == "1":      # resto su tutta la tabella (lento: solo per controllo)
+    if tab is not None:
+        pass
+    elif os.environ.get("POLI_RESTO_PIENO", "0") == "1":      # resto su tutta la tabella (lento: solo per controllo)
         _P.update(q=q)
         with _pool() as ex:
             tab = np.array(list(ex.map(_colonna, [float(O) for O in m.OMG], chunksize=1)), dtype=complex).T
     else:
         tab = tabella_pi(q, m.OMG, su, sd)
+    _P["tab"], _P["q_tab"] = tab, q
     t1 = time.time()
     print(f"    bolla {q.size}x{m.OMG.size} in {t1 - t0:.0f} s", flush=True)
     qm = m.maglia_q(mu, md, q)
@@ -661,6 +694,20 @@ def passo(tu, td, P, pin):
     pff = float(PchipInterpolator(q, tab[:, 0].real)(qff))
     win = (qm > float(os.environ.get("WIN_MIN", "0.5")) * qff) & (qm < 2 * qff)
     imax = np.flatnonzero(win)[int(np.argmax(p0[win]))]
+    npin = int(os.environ.get("QM_PIN_N", "0"))
+    if npin > 0 and pin == "max":
+        # QM_PIN_N (23 nov, delta -> 0): maglia geometrica attorno al massimo.  Pchip ha il massimo su una RIGA della bolla (monotona fra
+        # righe, derivata nulla all'estremo): si centra li' (cosi' il massimo e' un nodo della maglia, prima poteva cadere fino a mezza
+        # cella da un nodo, ~5e-8 sotto il vero massimo) e si infittisce da QM_PIN_MIN a QM_PIN_MAX (in unita' di Q_FF).  Serve quando la
+        # larghezza del picco sqrt(Gamma^-1/c) scende sotto il passo della maglia (~5e-4 vicino al pin): delta < ~1e-7 o Omega piccole a delta 0.
+        wr = (q > float(os.environ.get("WIN_MIN", "0.5")) * qff) & (q < 2 * qff)
+        qs_ = float(q[np.flatnonzero(wr)[int(np.argmax(tab[wr, 0].real))]])
+        gq = np.geomspace(float(os.environ.get("QM_PIN_MIN", "1e-7")), float(os.environ.get("QM_PIN_MAX", "0.02")), npin) * qff
+        qm = np.unique(np.concatenate((qm, [qs_], qs_ - gq, qs_ + gq)))
+        qm = qm[(qm >= q[0]) & (qm <= q[-1])]
+        p0 = PchipInterpolator(q, tab[:, 0].real)(qm)
+        win = (qm > float(os.environ.get("WIN_MIN", "0.5")) * qff) & (qm < 2 * qff)
+        imax = np.flatnonzero(win)[int(np.argmax(p0[win]))]
     ref = float(p0[imax]) if pin == "max" else pff
     ginv = np.empty((qm.size, m.OMG.size), dtype=complex)
     sh = float(tu["d"][-1, NKT].real + td["d"][-1, NKT].real)
@@ -709,7 +756,17 @@ def passo(tu, td, P, pin):
     om_ = np.concatenate(([0.01 * m.OMG[1]], m.OMG[1:]))
     a0 = np.maximum(qm * qm / 2 - (mu + md) + sh, amin)
     _P.update(qm=qm, ginv=ginv, lx=np.log(om_), om_=om_, a0=a0, jc=int(np.searchsorted(om_, oc)),
-              h=ginv + np.log(a0[:, None] - 1j * om_[None, :]) / (8 * np.pi))
+              h=ginv + np.log(a0[:, None] - 1j * om_[None, :]) / (8 * np.pi), imax=int(imax))
+    _P["a_ir"] = None
+    if os.environ.get("G_IR", "statico") == "pot":
+        # esponente della parte dinamica ai primi due nodi, per Q (vedi _sotto_ir); dal rapporto complesso: per una potenza pura
+        # c O^a la fase e' costante e |rapporto| = (O_2/O_1)^a
+        d1, d2 = ginv[:, 1] - ginv[:, 0], ginv[:, 2] - ginv[:, 0]
+        with np.errstate(all="ignore"):
+            a_ir = np.log(np.abs(d2) / np.abs(d1)) / np.log(m.OMG[2] / m.OMG[1])
+        _P["a_ir"] = np.clip(np.where(np.isfinite(a_ir), a_ir, 1.0), 0.2, 2.0)
+        print(f"    G_IR pot: esponente al pin {_P['a_ir'][imax]:.3f}, Gamma^-1(Q*, iO_1) {ginv[imax, 1]:.3e} (O_1 {m.OMG[1]:.1e}), "
+              f"maglia {qm.size} Q", flush=True)
     _P["S_dn"], _P["S_up"] = _tab_S(sd), _tab_S(su)
     _P["dn"], _P["up"] = sd, su
     t2 = time.time()
@@ -717,6 +774,16 @@ def passo(tu, td, P, pin):
         _P["ks_" + spec] = np.asarray(t["k"], float)
         _P["AS_" + spec] = _prep_AS(spec, _P["ks_" + spec])
     print(f"    <S> per Sigma in {time.time() - t2:.0f} s", flush=True)
+    info = dict(cupola=1e5 * (float(p0[imax]) - pff), xtop=float(qm[imax]) / qff, xs=qm / qff, p0=1e5 * (p0 - pff),
+                tempi=(t1 - t0, 0.0, 0.0), lam=(su.lam0, sd.lam0), t1=t1)
+    info["g"] = g_stato                                   # con G_FISSO: il g di questo passo, tende al g fissato
+    info.update(g_stato=g_stato, distanza=distanza)
+    return info
+
+
+def parte_sigma(tu, td):
+    """Sigma di entrambe le specie su tutti i k dello stato, con la Gamma in _P (parte_gamma)"""
+    su, sd = _P["su"], _P["sd"]
     out = {}
     for s, t, spec in (("up", tu, "dn"), ("dn", td, "up")):
         t2 = time.time()
@@ -741,11 +808,7 @@ def passo(tu, td, P, pin):
         if os.environ.get("POLI_TAGLIO", "1") == "1":
             o["d"] = o["d"].real + 1j * np.minimum(o["d"].imag, 0.0)
         out[s] = o
-    info = dict(cupola=1e5 * (float(p0[imax]) - pff), xtop=float(qm[imax]) / qff, xs=qm / qff, p0=1e5 * (p0 - pff),
-                tempi=(t1 - t0, 0.0, time.time() - t1), lam=(su.lam0, sd.lam0))
-    info["g"] = g_stato                                   # con G_FISSO: il g di questo passo, tende al g fissato
-    info.update(g_stato=g_stato, distanza=distanza)
-    return out["up"], out["dn"], info
+    return out["up"], out["dn"]
 
 
 W_ZETA = (1e-6, 1e-4, 1e-2)
@@ -761,7 +824,44 @@ def zeta_massa(su, sd):
         w = np.array(W_ZETA)
         Z = 1.0 / (1.0 - st.Dl(w).imag / w)
         pezzi.append(f"{nome} " + "/".join(f"{x:.4g}" for x in Z) + f" m* {1.0 / (Z[0] * (1.0 + st.lam0)):.4g}")
-    return "Z(w 1e-6,1e-4,1e-2) " + " ".join(pezzi)
+    s = "Z(w 1e-6,1e-4,1e-2) " + " ".join(pezzi)
+    if os.environ.get("ZETA_IR"):
+        # ZETA_IR="1e-10,1e-9,1e-8,1e-7" (23 nov, delta -> 0): Z e esponente locale di -Im D(kF, iw) a w piccole, pezzo a parte (il
+        # formato di "Z(w 1e-6,1e-4,1e-2)" lo leggono altri script)
+        w = np.array([float(x) for x in os.environ["ZETA_IR"].split(",")])
+        pz = []
+        for nome, st in (("up", su), ("dn", sd)):
+            im = -st.Dl(w).imag
+            im2 = -st.Dl(1.25 * w).imag
+            with np.errstate(all="ignore"):
+                al = np.log(im2 / im) / np.log(1.25)
+            pz.append(f"{nome} Z " + "/".join(f"{1.0 / (1.0 + x / y):.4g}" for x, y in zip(im, w)) + " alpha " + "/".join(f"{a:.3f}" for a in al))
+        s += f" | IR(w {os.environ['ZETA_IR']}) " + " ".join(pz)
+    return s
+
+
+def _estendi_ir(wt, d, d0):
+    """nodi in w sotto il primo nodo salvato (WT_MIN abbassato, 23 nov): D(k, iw) = d0(k) + [D(k, iw_1) - d0(k)] (w/w_1)^a(k), a dai primi
+    due nodi salvati.  Senza, sr.riporta terrebbe D(k, iw) = D(k, iw_1) costante sotto w_1 (Im D finita a w -> 0)."""
+    nuovi = WT[WT < wt[0] * (1 - 1e-9)]
+    if nuovi.size == 0:
+        return wt, d
+    r1, r2 = d[0] - d0, d[1] - d0                                      # (Nk,)
+    with np.errstate(all="ignore"):
+        a = np.log(np.abs(r2) / np.abs(r1)) / np.log(wt[1] / wt[0])
+    a = np.clip(np.where(np.isfinite(a), a, 1.0), 0.3, 1.5)
+    est = d0[None, :] + r1[None, :] * (nuovi[:, None] / wt[0]) ** a[None, :]
+    print(f"    seme esteso a w piccole: {nuovi.size} nodi da {nuovi[0]:.0e}, esponente a(k) {a.min():.2f}..{a.max():.2f}", flush=True)
+    return np.concatenate((nuovi, wt)), np.concatenate((est, d))
+
+
+def carica_stato(z, ku, kd):
+    """stato salvato (npz) sulle griglie correnti, esteso a potenza sotto il suo primo nodo in w se WT_MIN e' piu' basso"""
+    out = []
+    for kk, dd, d00, kf in (("ku", "du", "d0u", ku), ("kd", "dd", "d0d", kd)):
+        wt, d = _estendi_ir(z["wt"], z[dd], z[d00])
+        out.append(sr.riporta(wt, z[kk], d, z[d00], kf))
+    return out
 
 
 def main():
@@ -779,8 +879,11 @@ def main():
         print(f"seme: Lorentziane di larghezza {eta:g}", flush=True)
     else:
         z = np.load(sys.argv[5])
-        tu, td = sr.riporta(z["wt"], z["ku"], z["du"], z["d0u"], ku), sr.riporta(z["wt"], z["kd"], z["dd"], z["d0d"], kd)
+        tu, td = carica_stato(z, ku, kd)
         print(f"ripresa da {sys.argv[5]}", flush=True)
+    print(f"griglie IR: OMG_MIN {m.OMG[1]:.0e} (NOMG {m.OMG.size - 1}), WT_MIN {WT[0]:.0e} (NWT {WT.size}), "
+          f"SIG_EMIN {os.environ.get('SIG_EMIN', '1e-10')}, DELTA {m.DELTA:g}, G_IR {os.environ.get('G_IR', 'statico')}, "
+          f"QM_PIN_N {os.environ.get('QM_PIN_N', '0')}", flush=True)
     # accoppiamento fissato: si riprende la distanza dalla criticita' solo se la storia e' della stessa g (non da uno stato critico)
     if os.environ.get("G_FISSO") is not None and "d_gfisso" in getattr(z, "files", ()) and np.isfinite(z["d_gfisso"]) \
             and abs(float(z["g_fisso"]) - float(os.environ["G_FISSO"])) < 1e-9:
@@ -813,6 +916,16 @@ def main():
             except Exception as e:                      # il conto dell'occupazione non deve mai fermare il ciclo
                 riga += f" | fedele: errore {type(e).__name__}: {e}"
         riga += " | " + zeta_massa(su_o, sd_o) + f" | distanza {info['distanza']:.3e} g stato {info['g_stato']:+.5f}"
+        # STOP_IR (23 nov, delta -> 0): D di STOP_TOL e' a w ~ 4e-3 (0.40) e non vede le w piccole; con STOP_IR > 0 serve anche
+        # |Im D_out - Im D_in| < STOP_IR |Im D_in| a kF, per entrambe le specie, a ogni w di STOP_IR_W (lista con virgole)
+        ir_ok = True
+        tol_ir = float(os.environ.get("STOP_IR", "0"))
+        if tol_ir > 0:
+            wir = np.log([float(x) for x in os.environ.get("STOP_IR_W", "1e-8").split(",")])
+            imkf = lambda t: np.interp(wir, LW, -t["d"][:, NKT].imag)
+            rel = max(float(np.max(np.abs(imkf(o) - imkf(t)) / np.maximum(np.abs(imkf(t)), 1e-300))) for t, o in ((tu, ou), (td, od)))
+            ir_ok = rel < tol_ir
+            riga += f" | IR rel {rel:.2e}"
         print(riga, flush=True)
         g_fermo = tol_g <= 0 or (g_prima is not None and abs(info["g"] - g_prima) < tol_g)
         g_prima = info["g"]
@@ -834,7 +947,7 @@ def main():
                  xs=info["xs"], p0=info["p0"], cupola=info["cupola"], xtop=info["xtop"], k=it,
                  d_gfisso=_P.get("d_gfisso", np.nan), g_fisso=float(os.environ.get("G_FISSO", "nan")))
         g_arrivato = os.environ.get("G_FISSO") is None or abs(info["g"] - float(os.environ["G_FISSO"])) < float(os.environ.get("G_TOL", "2e-4"))
-        if tol > 0 and abs(fuori - dentro) < tol * dentro and g_fermo and g_arrivato:
+        if tol > 0 and abs(fuori - dentro) < tol * dentro and g_fermo and g_arrivato and ir_ok:
             print(f"    convergenza: |D uscita - D ingresso| < {tol} D a it{it}", flush=True)
             break
 

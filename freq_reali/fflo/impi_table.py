@@ -204,9 +204,32 @@ def _compute_inline_control_scan_union(
     # sulla cuba 0.85 cv it12 contro la Thouless esatta: forma del disco uguale o migliore, costo ~2.3x minore
     # (out/report_20261022/bench_sub/).
     sub_min = _sub_omega_min()
+    n_grid = eps_grid.size
     for io, omega_value in enumerate(omega):
         extra = _union_extra_nodes(eps_grid, core, float(omega_value))
-        if extra.size:
+        if extra.size and eps_window_only:
+            # 23 nov 2026 (freq_reali): prima si valutava A_up su TUTTI i nodi del nucleo spostati e si concatenavano gli
+            # array completi (p x 1735), poi si tagliava la finestra.  Ora si ordinano solo le posizioni, si taglia la
+            # finestra e si valuta A_up solo sui nodi aggiunti che restano: stessi nodi, stesso ordine, stessi valori
+            # (identico bit per bit), ~10% del tempo di una riga in meno.
+            eps_all = np.concatenate([eps_grid, extra])
+            order = np.argsort(eps_all, kind="stable")
+            eps_s = eps_all[order]
+            lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
+            j0 = max(0, int(np.searchsorted(eps_s, lo, side="left")) - 1)
+            j1 = min(eps_s.size, int(np.searchsorted(eps_s, hi, side="right")) + 1)
+            sel = order[j0:j1]
+            is_x = sel >= n_grid
+            eps_o = eps_s[j0:j1]
+            aup_o = np.empty((aup_grid.shape[0], sel.size), dtype=float)
+            cup_o = np.empty((control_up_grid.shape[0], sel.size), dtype=float)
+            aup_o[:, ~is_x] = aup_grid[:, sel[~is_x]]
+            cup_o[:, ~is_x] = control_up_grid[:, sel[~is_x]]
+            if np.any(is_x):
+                aup_x, cup_x = up_extra_fn(extra[sel[is_x] - n_grid])
+                aup_o[:, is_x] = aup_x
+                cup_o[:, is_x] = cup_x
+        elif extra.size:
             aup_x, cup_x = up_extra_fn(extra)
             eps_o = np.concatenate([eps_grid, extra])
             order = np.argsort(eps_o, kind="stable")
@@ -215,11 +238,11 @@ def _compute_inline_control_scan_union(
             cup_o = np.concatenate([control_up_grid, cup_x], axis=1)[:, order]
         else:
             eps_o, aup_o, cup_o = eps_grid, aup_grid, control_up_grid
-        if eps_window_only:
-            lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
-            j0 = max(0, int(np.searchsorted(eps_o, lo, side="left")) - 1)
-            j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
-            eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
+            if eps_window_only:
+                lo, hi = min(0.0, float(omega_value)), max(0.0, float(omega_value))
+                j0 = max(0, int(np.searchsorted(eps_o, lo, side="left")) - 1)
+                j1 = min(eps_o.size, int(np.searchsorted(eps_o, hi, side="right")) + 1)
+                eps_o, aup_o, cup_o = eps_o[j0:j1], aup_o[:, j0:j1], cup_o[:, j0:j1]
         full_down, full_support = full_slice_provider(int(io), float(omega_value), eps_o)
         if abs(float(omega_value)) < sub_min:
             product_residual = aup_o * np.asarray(full_down, dtype=float)
@@ -449,12 +472,24 @@ def _impi_process_worker_impl(task: tuple[int, float]) -> tuple[int, float, np.n
         if os.environ.get("IMPI_PARTNER_TABLE", "0").strip().lower() not in ("", "0", "false", "no", "off"):
             _ngeo = int(os.environ.get("IMPI_PARTNER_TABLE_NGEO", "3000"))
             _geo = np.geomspace(0.03, max(abs(float(np.min(omega_grid))), abs(float(np.max(omega_grid))), 0.06), max(_ngeo, 2))
-            _nu = np.concatenate([np.asarray(eps_grid, float), -np.asarray(eps_grid, float),
-                                  np.asarray(omega_grid, float), -np.asarray(omega_grid, float), [0.0], _geo, -_geo])
+            _eg, _og = np.asarray(eps_grid, float), np.asarray(omega_grid, float)
+            if os.environ.get("IMPI_PARTNER_NU_SNELLA", "0").strip().lower() not in ("", "0", "false", "no", "off"):
+                # 23 nov 2026 (freq_reali, opt-in): i nodi riflessi del reticolo in eps e della griglia in Omega servono per
+                # la risoluzione fine attorno a nu = 0 e per i nodi del nucleo dell'unione (nu = -core, |core| <= 0.12);
+                # sopra si sovrappongono alla griglia geometrica (da 0.03).  Si tengono solo per |nu| <= _cut.
+                _cut = float(os.environ.get("IMPI_PARTNER_NU_CUT", "0.12"))
+                # Omega: tutta la griglia di default (togliere i nodi di Omega sopra 0.12 sbaglia ReGamma^-1 di ~2e-5 a Omega finite;
+                # coi soli nodi in eps tolti, + NGEO 300: <= 2.7e-6 fino a 5 Q_FF, 6.7e-6 all'ultima riga, CPU della bolla /2.2;
+                # banco 23 nov, 4 righe della 0.70 cuba 17, out/integration_audit/diagnosi_pair018_20261120/profilo_bolla)
+                _cut_o = float(os.environ.get("IMPI_PARTNER_NU_CUT_OMEGA", "inf"))
+                _eg, _og = _eg[np.abs(_eg) <= _cut], _og[np.abs(_og) <= _cut_o]
+            _nu = np.concatenate([_eg, -_eg, _og, -_og, [0.0], _geo, -_geo])
             _lo, _hi = float(min(0.0, np.min(omega_grid))), float(max(0.0, np.max(omega_grid)))
             _nu = np.unique(_nu[(_nu >= _lo - 1e-12) & (_nu <= _hi + 1e-12)])
             _full_tab = _slice_provider(-1, 0.0, -_nu)
-            _ctrl_tab = _control_slice_provider(-1, 0.0, -_nu)
+            # 23 nov 2026: la tabella del modello A0 serve solo alla sottrazione (|Omega| >= IMPI_SUB_OMEGA_MIN); con
+            # IMPI_NO_SUB=1 (soglia infinita) non si costruisce (era ~22% del tempo di una riga)
+            _ctrl_tab = _control_slice_provider(-1, 0.0, -_nu) if np.isfinite(_sub_omega_min()) else None
 
             def _from_table(tab, omega_value, eps):
                 nu_q = float(omega_value) - np.asarray(eps_grid if eps is None else eps, float)

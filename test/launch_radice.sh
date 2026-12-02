@@ -31,14 +31,26 @@ mkdir -p logs
 set -a; source ./ricetta_poliD.env; set +a
 LKC="$R/radice_critico_M${PC}_${RICETTA_ID}.lock"       # lucchetto del CRITICO (stesso per tutte le serie con questo PC e questa ricetta)
 for v in $RICETTA_UNSET RADICE RADICE_AVVIA VERIFICA_RADICE; do unset "$v"; done
-[ -f "$R/M${PC}poliKL.npz" ] || [ -f "$R/$CRITICO.npz" ] || { echo "manca lo stato critico di partenza $R/M${PC}poliKL.npz"; exit 1; }
-pronto=0
-if [ -f "$R/$CRITICO.log" ]; then
-  ult=$(awk '/^== job [0-9]+ giro /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$R/$CRITICO.log")
-  if echo "$ult" | head -n 1 | grep -q "RICETTA $RICETTA_ID" && echo "$ult" | grep -q "convergenza:"; then pronto=1; fi
+# G_SERIE (26 nov): coupling della serie dato come numero (es. G_SERIE=-1.5), alla NW della ricetta: niente critico di riferimento
+# (radice_d.py e verifica_radice.py lo leggono dall'ambiente, che le catene si passano con --export=ALL).  Serve RADICE_ID.
+G_SERIE="${G_SERIE:-}"
+if [ -n "$G_SERIE" ]; then
+  [ -n "$RADICE_ID" ] || { echo "G_SERIE $G_SERIE: serve RADICE_ID (nome della serie)"; exit 1; }
+  export G_SERIE
+  pronto=1
+  echo "ricetta $RICETTA_ID (NW $NW); bersaglio G = $G_SERIE fissato (nessun critico)"
+  echo "serie '$RADICE_ID' (storie M<P>poliD${RADICE_ID}_<d>)"
+else
+  unset G_SERIE
+  [ -f "$R/M${PC}poliKL.npz" ] || [ -f "$R/$CRITICO.npz" ] || { echo "manca lo stato critico di partenza $R/M${PC}poliKL.npz"; exit 1; }
+  pronto=0
+  if [ -f "$R/$CRITICO.log" ]; then
+    ult=$(awk '/^== job [0-9]+ giro /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$R/$CRITICO.log")
+    if echo "$ult" | head -n 1 | grep -q "RICETTA $RICETTA_ID" && echo "$ult" | grep -q "convergenza:"; then pronto=1; fi
+  fi
+  echo "ricetta $RICETTA_ID (NW $NW); critico $CRITICO: $([ $pronto = 1 ] && echo pronto || echo 'da far convergere (prima di tutto)')"
+  echo "serie '${RADICE_ID:--}' (storie M<P>poliD${RADICE_ID:+${RADICE_ID}_}<d>), critico $CRITICO"
 fi
-echo "ricetta $RICETTA_ID (NW $NW); critico $CRITICO: $([ $pronto = 1 ] && echo pronto || echo 'da far convergere (prima di tutto)')"
-echo "serie '${RADICE_ID:--}' (storie M<P>poliD${RADICE_ID:+${RADICE_ID}_}<d>), critico $CRITICO"
 echo "punti: $PUNTI   (tolleranza sul coupling alla ricetta: $TOL_RADICE)"
 for c in $PUNTI; do P="${c%%:*}"; [[ "$P" =~ ^0\.[0-9]{2,}$ ]] || { echo "P '$P': scrivila con almeno due decimali (0.50, 0.475): e' anche il nome delle storie"; exit 1; }; done
 occupati=""

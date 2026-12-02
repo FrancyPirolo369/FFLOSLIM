@@ -512,6 +512,21 @@ def main() -> None:
         result["ImPiFull"] = total
         result["ImPi_scheme"] = np.array("direct_product")
         result["ImPi_analytic_cv"] = np.array(False)
+    # IMPI_PICCHI_OMEGA_MAX (23 nov 2026, freq_reali): a 0 < |Omega| <= soglia, sulle righe Q dove ImPi a Omega piccole non e'
+    # nulla, la ImPi della griglia (nodi fissi: sovrastima ~2x a |Omega| 1e-3 negli stati lontani dalla criticita', dove i
+    # picchi QP sono stretti) e' sostituita da fflo.impi_picchi (quadrature che seguono i picchi, prodotto completo A A,
+    # nessuna sottrazione).  0 o assente = spento.  IMPI_PICCHI_QMIN / IMPI_PICCHI_QMAX: righe (default 0.8 Q_FF ..
+    # kF_up + kF_dn + 0.3).
+    _pk_om = float(os.environ.get("IMPI_PICCHI_OMEGA_MAX", "0") or 0.0)
+    if _pk_om > 0.0:
+        from fflo.impi_picchi import corregge_tabella
+        _qmin = os.environ.get("IMPI_PICCHI_QMIN", "").strip()
+        _qmax = os.environ.get("IMPI_PICCHI_QMAX", "").strip()
+        result = corregge_tabella(
+            result, up, down, lam=float(args.bubble_p_int_max), omega_max=_pk_om, workers=workers,
+            q_min=float(_qmin) if _qmin else None, q_max=float(_qmax) if _qmax else None,
+            log=lambda s: print(s, flush=True),
+        )
     final_table = impi_dir / "impi_table.npz"
     np.savez_compressed(final_table, **result)
 

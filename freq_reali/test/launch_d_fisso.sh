@@ -35,13 +35,15 @@ for terna in $TERNE; do
     else echo "  P $P: manca la sorgente $SORGENTE, salto"; continue; fi
   fi
   up="" down="" it=""
-  for nc in $(ls -d ../out/"$SORGENTE"/iter*/next_cubes 2>/dev/null | sort -r); do
+  # IT_SORGENTE (23 nov): seme dall'iterazione NNN della sorgente (es. 015) invece che dall'ultima completa
+  for nc in $(ls -d ../out/"$SORGENTE"/iter${IT_SORGENTE:-*}/next_cubes 2>/dev/null | sort -r); do
     u=$(ls "$nc"/A_komega_spinup_iter*.npz 2>/dev/null | head -1 || true)
     d=$(ls "$nc"/A_komega_spindown_iter*.npz 2>/dev/null | head -1 || true)
     if [ -n "$u" ] && [ -n "$d" ] && [ -s "$u" ] && [ -s "$d" ]; then up="$u"; down="$d"; it=$(basename "$(dirname "$nc")"); break; fi
   done
   if [ -z "$up" ]; then echo "  P $P: nessuna cuba completa in $SORGENTE, salto"; continue; fi
-  R="$(ricetta_linea "$P") --sigma-spins-parallel --delta $D --stop-tol $STOP_TOL"     # --delta d: vale l'ultimo
+  # EXTRA (23 nov): opzioni aggiunte in coda alla ricetta, es. EXTRA="--impi-picchi-omega-max 0.3" (niente virgole)
+  R="$(ricetta_linea "$P") --sigma-spins-parallel --delta $D --stop-tol $STOP_TOL ${EXTRA:-}"     # --delta d: vale l'ultimo
   case "$R" in *,*) echo "ERRORE: virgola nella ricetta"; exit 1 ;; esac
   echo "  P $P d $D: $TAG da $SORGENTE $it, ramo $(ramo_finale "$P")"
   [ "${DRY:-1}" = 1 ] && continue
