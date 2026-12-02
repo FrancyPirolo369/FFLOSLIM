@@ -40,7 +40,7 @@ def salva(fig, nome):
     print(OUT / f"{nome}.pdf")
 
 
-def fase(W=1.75, H=1.86):
+def fase(W=1.75, H=1.86, nome="slide_fase", ax=(0.30, 0.27, 1.38, 1.30), leg_fs=5.0, lab_fs=4.5):
     psc_x, psc_y = F._load_multi(F.DATI_ART / "phase_diagram_NSCTMFS.txt", 2, 3)
     nsc1_x, nsc1_y = F._load_multi(F.DATI_ART / "phase_diagram_nsc_new_run.txt", 2, 3)
     nsc2_x, nsc2_y = F._load_multi(F.DATI_ART / "phase_diag_nsc_branch2.txt", 2, 3)
@@ -52,7 +52,7 @@ def fase(W=1.75, H=1.86):
     pp = np.linspace(P[0], P[-1], 800)
     sx, sy = spl(pp), pp
     fig = plt.figure(figsize=(W, H))
-    a = F._assi(fig, W, H, 0.30, 0.27, 1.38, 1.30)
+    a = F._assi(fig, W, H, *ax)
     al = 0.55
     a.plot(sx, sy, "-", lw=1.9, color=F.COLOR_SCT, zorder=6, label="SCT")
     a.plot(psc_x, psc_y, "-", lw=1.6, color=F.COLOR_PSCT, alpha=al, zorder=4, label="MSCT")
@@ -68,24 +68,25 @@ def fase(W=1.75, H=1.86):
     a.set_ylabel(r"$p$", labelpad=1)
     stile(a)
     h, l = a.get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", bbox_to_anchor=((0.30 + 0.69) / W, 1.0), ncol=3, fontsize=5.0, handlelength=1.5,
+    fig.legend(h, l, loc="upper center", bbox_to_anchor=((ax[0] + ax[2] / 2) / W, 1.0), ncol=3, fontsize=leg_fs, handlelength=1.5,
                columnspacing=0.6, handletextpad=0.3, labelspacing=0.2, frameon=False)
-    F._label_along(a, psc_x, psc_y, -1.60, "N-FFLO", F.COLOR_PSCT, offset=4.6, fontsize=4.5, alpha=0.9)
-    F._label_along(a, nsc2_x, nsc2_y, 1.00, "N-pBCS", F.COLOR_NSCT, offset=4.6, fontsize=4.5, alpha=0.8)
-    F._label_along(a, sx, sy, -0.95, "N-FFLO", F.COLOR_SCT, offset=-4.6, fontsize=4.5)
-    F._label_along(a, sx, sy, 1.30, "N-pBCS", F.COLOR_SCT, offset=-4.6, fontsize=4.5)
-    salva(fig, "slide_fase")
+    F._label_along(a, psc_x, psc_y, -1.60, "N-FFLO", F.COLOR_PSCT, offset=4.6, fontsize=lab_fs, alpha=0.9)
+    F._label_along(a, nsc2_x, nsc2_y, 1.00, "N-pBCS", F.COLOR_NSCT, offset=4.6, fontsize=lab_fs, alpha=0.8)
+    F._label_along(a, sx, sy, -0.95, "N-FFLO", F.COLOR_SCT, offset=-4.6, fontsize=lab_fs)
+    F._label_along(a, sx, sy, 1.30, "N-pBCS", F.COLOR_SCT, offset=-4.6, fontsize=lab_fs)
+    salva(fig, nome)
 
 
-def gamma(W=1.75, H=1.86):
+def gamma(W=1.75, H=1.86, nome="slide_gamma", c_ax=(0.38, 0.90, 1.08, 0.84), cb_ax=(1.50, 0.90, 0.045, 0.84),
+          b_ax=(0.38, 0.22, 1.08, 0.44)):
     P = np.array(sorted(F.SCT))
     qs = np.array([F.SCT[p][1] for p in P])
     colp = {p: F.CMAP_P(F.NORM_P(float(p))) for p in F.P_PROFILI}
     z = np.load(F.DATI / "pi_statico_critici.npz")
     fig = plt.figure(figsize=(W, H))
-    c = F._assi(fig, W, H, 0.38, 0.90, 1.08, 0.84)
-    cax = F._assi(fig, W, H, 1.50, 0.90, 0.045, 0.84)
-    b = F._assi(fig, W, H, 0.38, 0.22, 1.08, 0.44)
+    c = F._assi(fig, W, H, *c_ax)
+    cax = F._assi(fig, W, H, *cb_ax)
+    b = F._assi(fig, W, H, *b_ax)
     LINT = 1e-3
     for p in F.P_PROFILI:
         xs, p0 = z["xs_" + p], z["p0_" + p]
@@ -129,7 +130,7 @@ def gamma(W=1.75, H=1.86):
     b.set_xlabel(r"$p$", labelpad=0.5)
     b.set_ylabel(r"$Q^*/Q_{\mathrm{FF}}$", labelpad=1)
     stile(b)
-    salva(fig, "slide_gamma")
+    salva(fig, nome)
 
 
 def akw():
@@ -196,8 +197,186 @@ def dos():
     salva(fig, "slide_dos")
 
 
+def zeta(W=1.97, H=2.05):
+    """Z_up, Z_dn (Matsubara, omega 1e-6 su k_F) della famiglia a coupling fisso g_c(0.40), contro p - p_c in log-log, con le
+    pendenze di riferimento 1/2 (MSCT) e 1"""
+    righe = [r.split() for r in open(F.DATI / "gfisso_0p0952.txt") if r.strip()[:2] == "0."]
+    P = np.array([float(r[0]) for r in righe])
+    zu = np.array([float(r[6]) for r in righe])
+    zd = np.array([float(r[7]) for r in righe])
+    pc = 0.40
+    m = P > pc + 1e-9
+    x = P[m] - pc
+    fig = plt.figure(figsize=(W, H))
+    a = F._assi(fig, W, H, 0.40, 0.28, 1.47, 1.66)
+    a.loglog(x, zu[m], "o-", color="#B4532F", ms=2.8, lw=0.9, mec="white", mew=0.3, label=r"$Z_\uparrow$", zorder=4)
+    a.loglog(x, zd[m], "o-", color="#1D4B57", ms=2.8, lw=0.9, mec="white", mew=0.3, label=r"$Z_\downarrow$", zorder=4)
+    xr = np.array([0.025, 0.16])
+    y0 = 0.0017
+    a.loglog(xr, y0 * (xr / xr[0]) ** 0.5, ls="--", color=F.GRIGIO, lw=0.8)
+    a.loglog(xr, y0 * (xr / xr[0]) ** 1.0, ls=":", color=F.GRIGIO, lw=0.9)
+    a.text(0.175, y0 * (0.16 / 0.025) ** 0.5, r"$1/2$ (MSCT)", fontsize=5.4, color="#555555", va="center", ha="left")
+    a.text(0.175, y0 * (0.16 / 0.025), r"$1$", fontsize=5.4, color="#555555", va="center", ha="left")
+    a.set_xlim(0.015, 0.75)
+    a.set_ylim(1.0e-3, 1.0)
+    a.set_xlabel(r"$p-p_c$", labelpad=0.5)
+    a.set_ylabel(r"$Z_\sigma$", labelpad=1)
+    stile(a)
+    a.legend(loc="upper left", fontsize=5.8, handlelength=1.6, borderaxespad=0.4, labelspacing=0.2)
+    salva(fig, "slide_zeta")
+
+
+# --- slide 05 a tre pannelli (Gamma critico | diagramma di fase | Z), 4.8 x 3.85 cm ciascuna -------------------------------
+WS, HS = 1.89, 1.52
+
+
+def fase3():
+    fase(W=WS, H=HS, nome="slide_fase3", ax=(0.30, 0.25, 1.52, 1.00), leg_fs=4.7, lab_fs=4.2)
+
+
+def gamma3():
+    gamma(W=WS, H=HS, nome="slide_gamma3", c_ax=(0.40, 0.74, 1.06, 0.68), cb_ax=(1.50, 0.74, 0.045, 0.68),
+          b_ax=(0.40, 0.22, 1.06, 0.26))
+
+
+def zeta_lin(W=WS, H=HS):
+    """Z_up, Z_dn (Matsubara) della famiglia a coupling fisso g_c(0.40) contro p, scala lineare, con (p - p_c)^(1/2) di riferimento"""
+    righe = [r.split() for r in open(F.DATI / "gfisso_0p0952.txt") if r.strip()[:2] == "0."]
+    P = np.array([float(r[0]) for r in righe])
+    zu = np.array([float(r[6]) for r in righe])
+    zd = np.array([float(r[7]) for r in righe])
+    pc = 0.40
+    fig = plt.figure(figsize=(W, H))
+    a = F._assi(fig, W, H, 0.34, 0.25, 1.48, 1.17)
+    pp = np.linspace(pc, 0.92, 300)
+    a.plot(pp, zu[-1] / np.sqrt(P[-1] - pc) * np.sqrt(pp - pc), ls="--", color=F.GRIGIO, lw=0.8,
+           label=r"$\propto(p-p_c)^{1/2}$", zorder=2)
+    a.plot(P, zu, "o-", color="#B4532F", ms=2.6, lw=0.9, mec="white", mew=0.3, label=r"$Z_\uparrow$", zorder=4)
+    a.plot(P, zd, "o-", color="#1D4B57", ms=2.6, lw=0.9, mec="white", mew=0.3, label=r"$Z_\downarrow$", zorder=4)
+    a.axvline(pc, color=F.GRIGIO, ls=":", lw=0.6, zorder=1)
+    a.text(pc + 0.008, 0.33, r"$p_c$", fontsize=5.6, color="#555555", ha="left", va="center")
+    a.set_xlim(0.38, 0.92)
+    a.set_ylim(0.0, 0.75)
+    a.xaxis.set_major_locator(mpl.ticker.MultipleLocator(0.1))
+    a.yaxis.set_major_locator(mpl.ticker.MultipleLocator(0.2))
+    a.set_xlabel(r"$p$", labelpad=0.5)
+    a.set_ylabel(r"$Z_\sigma$", labelpad=1)
+    stile(a)
+    a.legend(loc="upper left", fontsize=5.4, handlelength=1.6, borderaxespad=0.3, labelspacing=0.15,
+             bbox_to_anchor=(0.06, 1.0))
+    salva(fig, "slide_zlin")
+
+
+def sigma3(W=WS, H=HS):
+    """-Im Sigma_dn(k_F, i omega) degli stati critici Matsubara (ramo FFLO, p 0.10-0.40) con i fit omega^alfa
+    (dati: sigma_critica_dati.py) e la pendenza 2/3 della MSCT come riferimento"""
+    z = np.load(F.DATI / "sigma_critica.npz")
+    fig = plt.figure(figsize=(W, H))
+    a = F._assi(fig, W, H, 0.40, 0.25, 1.42, 1.17)
+    for p in ("0.10", "0.20", "0.30", "0.40"):
+        w, y = z["w_" + p], z["y_" + p]
+        al, A, w0, w1 = z["fit_" + p]
+        m = (w >= 1e-5) & (w <= 5e-2)
+        col = F.CMAP_P(F.NORM_P(float(p)))
+        a.loglog(w[m], y[m], color=col, lw=1.1, label=f"{float(p):.2f}")
+        xx = np.geomspace(w0, w1, 20)
+        a.loglog(xx, 1.9 * A * xx ** al, color="#1C1F23", lw=0.6, ls=(0, (2.5, 1.5)))
+        xm = w1
+        a.text(xm * 1.15, 1.9 * A * xm ** al, f"{al:.2f}", fontsize=5.0, ha="left", va="center", color="#1C1F23")
+    xr = np.array([1.2e-3, 4e-2])
+    y0 = 4.5e-5
+    a.loglog(xr, y0 * (xr / xr[0]) ** (2 / 3), color=F.GRIGIO, lw=0.9, ls=":")
+    a.text(np.sqrt(xr[0] * xr[1]), 1.9 * y0 * (np.sqrt(xr[1] / xr[0])) ** (2 / 3), r"slope $2/3$ (MSCT)", fontsize=5.0,
+           color="#555555", ha="center", va="bottom", rotation=24, rotation_mode="anchor")
+    a.set_xlim(1e-5, 8e-2)
+    a.set_ylim(3e-5, 2.0)
+    a.set_xlabel(r"$\omega/E_F$", labelpad=0.5)
+    a.set_ylabel(r"$-\mathrm{Im}\,\Sigma_\downarrow(k_{F\downarrow},i\omega)$", labelpad=1)
+    stile(a)
+    a.legend(title=r"$p=p_c$", loc="upper left", fontsize=5.0, title_fontsize=5.4, handlelength=1.4, labelspacing=0.1,
+             borderaxespad=0.3)
+    salva(fig, "slide_sigma3")
+
+
+def sigma_msct(W=WS, H=HS, finestra=(3e-4, 3e-3)):
+    """come la figura MSCT della presentazione (fig_sigma_scaling_top): -Im Sigma_dn(k_F, i omega) dello stato critico
+    (p_c = 0.40) e di uno normale (p - p_c = 0.20) allo stesso coupling g_c(0.40) = 0.0952, Matsubara (dati:
+    sigma_msctstile_dati.py); omega da 1e-4.  Fit omega^alfa per le DUE curve nella stessa finestra (ombreggiata; utente 23 nov):
+    3e-4..3e-3 da' 0.55 / 0.96; 1e-4..1e-3 0.59 / 0.98; 1e-3..1e-2 0.52 / 0.91 (critico / normale)."""
+    z = np.load(F.DATI / "sigma_msctstile.npz")
+    fig = plt.figure(figsize=(W, H))
+    a = F._assi(fig, W, H, 0.42, 0.25, 1.40, 1.19)
+    a.axvspan(*finestra, color="#e6e6e6", lw=0, zorder=0, label="fit window")
+    wc, yc = z["w_crit"], z["y_crit"]
+    wn, yn = z["w_norm"], z["y_norm"]
+    m = (wc >= 5e-5) & (wc <= 1.0)
+    a.loglog(wc[m], yc[m], "-", color=F.COLOR_SCT, lw=1.6, label=r"$p_c=0.40$", zorder=3)
+    m = (wn >= 5e-5) & (wn <= 1.0)
+    a.loglog(wn[m], yn[m], linestyle=(0, (5, 1.6, 1.2, 1.6)), color=F.COLOR_SCT, lw=1.5, label=r"$p-p_c=0.20$", zorder=3)
+    # fit
+    xx = np.geomspace(*finestra, 20)
+    for w_, y_, ls in ((wc, yc, (0, (4, 1.5))), (wn, yn, (0, (1, 1.4)))):
+        m_ = (w_ >= finestra[0] * 0.999) & (w_ <= finestra[1] * 1.001)
+        al, lnA = np.polyfit(np.log(w_[m_]), np.log(y_[m_]), 1)
+        a.loglog(xx, np.exp(lnA) * xx ** al, color="#1C1F23", lw=1.1, ls=ls, label=rf"$\propto\omega^{{{al:.2f}}}$", zorder=4)
+        print(f"alfa {al:.3f} in {finestra[0]:g}..{finestra[1]:g}")
+    a.set_xlim(1e-4, 1.0)
+    a.set_xlabel(r"$\omega/E_\mathrm{F}$", labelpad=0.5)
+    a.set_ylabel(r"$-\mathrm{Im}\,\Sigma_\downarrow(k_{F\downarrow},i\omega)/E_\mathrm{F}$", labelpad=1)
+    stile(a)
+    a.xaxis.set_major_locator(mpl.ticker.LogLocator(numticks=6))
+    a.xaxis.set_minor_locator(mpl.ticker.LogLocator(subs="auto", numticks=20))
+    a.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+    a.yaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+    a.text(0.05, 0.94, r"$\ln\!\left(\frac{1}{k_\mathrm{F}a_{2\mathrm{D}}}\right)=0.10$", transform=a.transAxes, fontsize=5.4,
+           ha="left", va="top")
+    leg = a.legend(loc="lower right", fontsize=4.9, frameon=True, fancybox=False, edgecolor="#333333", framealpha=1.0,
+                   handlelength=2.2, labelspacing=0.15, borderpad=0.35, borderaxespad=0.35)
+    leg.get_frame().set_linewidth(0.5)
+    salva(fig, "slide_sigma_msct")
+
+
+def sigma_reale(W=WS, H=HS, finestra=(1e-3, 1e-2), nome="slide_sigma_reale"):
+    """come sigma_msct ma sull'asse REALE, dalle cube in frequenze reali (dati: sigma_reale_dati.py): critico P0p40_L6tM
+    (it17, g ancora in salita) e normale P0p60_dfixg (p - p_c = 0.20, non convergente), fit nella stessa finestra.
+    Pendenze locali: critico 0.93/0.59/0.50 a 1e-4/1e-3/1e-2, normale 1.60/1.71/1.37 (23 nov)."""
+    z = np.load(F.DATI / "sigma_reale.npz")
+    w = z["w"]
+    fig = plt.figure(figsize=(W, H))
+    a = F._assi(fig, W, H, 0.42, 0.25, 1.40, 1.19)
+    a.axvspan(*finestra, color="#e6e6e6", lw=0, zorder=0, label="fit window")
+    a.loglog(w, z["y_crit"], "-", color=F.COLOR_SCT, lw=1.6, label=r"$p_c=0.40$", zorder=3)
+    a.loglog(w, z["y_p060"], linestyle=(0, (5, 1.6, 1.2, 1.6)), color=F.COLOR_SCT, lw=1.5, label=r"$p-p_c=0.20$", zorder=3)
+    xx = np.geomspace(*finestra, 20)
+    m_ = (w >= finestra[0] * 0.999) & (w <= finestra[1] * 1.001)
+    for y_, ls in ((z["y_crit"], (0, (4, 1.5))), (z["y_p060"], (0, (1, 1.4)))):
+        al, lnA = np.polyfit(np.log(w[m_]), np.log(y_[m_]), 1)
+        a.loglog(xx, np.exp(lnA) * xx ** al, color="#1C1F23", lw=1.1, ls=ls, label=rf"$\propto\omega^{{{al:.2f}}}$", zorder=4)
+        print(f"alfa {al:.3f} in {finestra[0]:g}..{finestra[1]:g}")
+    a.set_xlim(1e-4, 1.0)
+    a.set_xlabel(r"$\omega/E_\mathrm{F}$", labelpad=0.5)
+    a.set_ylabel(r"$-\mathrm{Im}\,\Sigma^R_\downarrow(k_{F\downarrow},\omega)/E_\mathrm{F}$", labelpad=1)
+    stile(a)
+    a.xaxis.set_major_locator(mpl.ticker.LogLocator(numticks=6))
+    a.xaxis.set_minor_locator(mpl.ticker.LogLocator(subs="auto", numticks=20))
+    a.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+    a.yaxis.set_minor_formatter(mpl.ticker.NullFormatter())
+    a.text(0.05, 0.94, r"$\ln\!\left(\frac{1}{k_\mathrm{F}a_{2\mathrm{D}}}\right)\simeq0.1$", transform=a.transAxes,
+           fontsize=5.4, ha="left", va="top")
+    leg = a.legend(loc="lower right", fontsize=4.9, frameon=True, fancybox=False, edgecolor="#333333", framealpha=1.0,
+                   handlelength=2.2, labelspacing=0.15, borderpad=0.35, borderaxespad=0.35)
+    leg.get_frame().set_linewidth(0.5)
+    salva(fig, nome)
+
+
 if __name__ == "__main__":
     fase()
     gamma()
     akw()
     dos()
+    zeta()
+    fase3()
+    gamma3()
+    zeta_lin()
+    sigma3()
+    sigma_msct()

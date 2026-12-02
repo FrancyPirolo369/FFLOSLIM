@@ -78,8 +78,8 @@ col = {float(c["P"]): cm(0.4 + 0.55 * (float(c["P"]) - Ps.min()) / max(Ps.max() 
 
 # famiglia Matsubara completa (registri della radice) per il pannello N(0) contro P, se c'e' la tabella di dos_famiglia
 fam = None
-tab = "out/dfisso/funzioni/pg_gfisso_0p0952.txt"
-if os.path.exists(tab) and (not SOLO or PUNTI_M):
+tab = os.environ.get("FAM", "out/dfisso/funzioni/pg_gfisso_0p0952.txt")   # 29 nov: FAM="" per un'altra serie (es. g = -1.5)
+if tab and os.path.exists(tab) and (not SOLO or PUNTI_M):
     righe = [r.split() for r in open(tab) if re.match(r"\s+0\.\d", r)]
     fam = np.array([[float(r[0]), float(r[3]), float(r[7])] for r in righe])      # P, N_dn(0), N_up(0)
 
@@ -99,14 +99,17 @@ for i, (spec, nome) in enumerate((("dn", "minoritario"), ("up", "maggioritario")
         a.axvline(0, color=MUTED, lw=0.7, ls=":")
         a.axhline(0.5, color=MUTED, lw=0.7, ls=":")
         a.set_xlim(-lim, lim)
-        a.set_ylim(0, 0.62 if spec == "up" else 0.42)
+        top = max(float(np.max(c[f"N_{spec}"][np.abs(c["nu"]) <= lim])) for c in cs)   # 29 nov: asse y dai dati (a coupling debole N ~ 0.5)
+        a.set_ylim(0, max(0.62 if spec == "up" else 0.42, 1.06 * top))
         a.set_xlabel(r"$\nu$  (unita' di $E_F$)")
         a.set_ylabel(r"$N_{%s}(\nu)$  (libera = 0.5)" % ("\\downarrow" if spec == "dn" else "\\uparrow"))
         a.set_title(f"{nome}: N(ν) in frequenze reali" + ("" if j == 0 else ", zoom a E_F") +
                     ("\npallini = N(0) esatto di Matsubara alla stessa d" if j == 0 and not SOLO else
                      "\npuntini neri = N(0) esatto di Matsubara alla stessa d" if j == 0 and PUNTI_M else ""), loc="left", fontsize=10)
         if j == 0:
-            a.legend(loc="lower right" if spec == "up" else "upper right", ncol=1)
+            # 29 nov: legenda dove non ci sono curve (in alto a sinistra se a nu < -0.5 le curve stanno sotto meta' asse)
+            sx = max(float(np.max(c[f"N_{spec}"][(c["nu"] >= -lim) & (c["nu"] < -0.5)])) for c in cs)
+            a.legend(loc="upper left" if sx < 0.45 * a.get_ylim()[1] else "lower right", ncol=1)
     a = ax[i, 2]
     if fam is not None and SOLO:
         dentro = (fam[:, 0] >= Ps.min() - 1e-9) & (fam[:, 0] <= Ps.max() + 1e-9)
@@ -114,6 +117,8 @@ for i, (spec, nome) in enumerate((("dn", "minoritario"), ("up", "maggioritario")
                label="Matsubara, N(0) esatto alla stessa d")
     elif fam is not None:
         a.plot(fam[:, 0], fam[:, 1 if spec == "dn" else 2], color=INK, lw=1.3, marker="o", ms=4, label="Matsubara, famiglia verificata")
+    elif not SOLO:                                   # 29 nov: senza tabella della famiglia, N(0) esatto dei candidati Matsubara delle cache
+        a.plot(Ps, [float(c[f"N0m_{spec}"]) for c in cs], color=INK, lw=1.3, marker="o", ms=4, label="Matsubara, N(0) esatto alla stessa d")
     if SOLO:
         a.plot(Ps, [float(c[f"N0rf_{spec}"]) for c in cs], color=MUTED, lw=1.0, zorder=1)
     for c in cs:
@@ -127,8 +132,8 @@ for i, (spec, nome) in enumerate((("dn", "minoritario"), ("up", "maggioritario")
     a.set_ylabel(r"$N(0)$")
     a.set_title(f"{nome}: N(0) contro P" + ("" if SOLO else " nelle due pipeline"), loc="left", fontsize=10)
     a.legend(loc="lower right")
-fig.suptitle(f"Sweep in P in frequenze reali: stati normali a distanza fissata d*(P) dalla criticita' (coupling ~0.095), N(ν) con allargamento lorentziano Γ = {GAMMA + ALLARGA:g}" + (f" ({GAMMA:g} nel calcolo + {ALLARGA:g} a posteriori)" if ALLARGA > 0 else "")
-             if SOLO else f"Sweep in P a coupling fisso g = 0.0952: stati normali alla distanza d* di Matsubara, N(ν) in frequenze reali (Γ {GAMMA:g})",
+fig.suptitle(os.environ.get("TITOLO") or (f"Sweep in P in frequenze reali: stati normali a distanza fissata d*(P) dalla criticita' (coupling ~0.095), N(ν) con allargamento lorentziano Γ = {GAMMA + ALLARGA:g}" + (f" ({GAMMA:g} nel calcolo + {ALLARGA:g} a posteriori)" if ALLARGA > 0 else "")
+             if SOLO else f"Sweep in P a coupling fisso g = 0.0952: stati normali alla distanza d* di Matsubara, N(ν) in frequenze reali (Γ {GAMMA:g})"),
              x=0.01, ha="left", fontsize=12)
 fig.savefig(OUT, dpi=150)
 fig.savefig(OUT[:-4] + ".pdf")

@@ -66,7 +66,7 @@ P_SCAMBIO = 0.545
 DELTA = 1e-6                 # distanza degli stati critici
 P_PROFILI = ["0.10", "0.20", "0.30", "0.40", "0.50", "0.60", "0.75", "0.90"]
 P_MAPPA = 0.50
-P_DOS = (0.45, 0.50, 0.60, 0.70)                 # Fig. 2 (c, d): stesse P nelle due specie (utente, 20 nov)
+P_DOS = (0.45, 0.50, 0.60, 0.75)                 # Fig. 2 (c, d): stesse P nelle due specie (utente, 20 nov); 0.70 -> 0.75 (23 nov: la 0.70 converge a g 0.022, non a 0.095)
 
 CMAP_P = ListedColormap(mpl.colormaps["plasma"](np.linspace(0.02, 0.82, 256)))   # p -> colore (Fig. 1)
 NORM_P = Normalize(0.10, 0.90)
